@@ -2,19 +2,28 @@
 
 [English](README.md)
 
-PythonBridgeはWindows x64向けのGDExtensionです。GDScriptからPythonを呼び出し、NumPy配列をコピーせずに共有できます。変数はインスタンスごとに独立しています。同じプロセス内では、CPythonインタープリターとインポート済みのモジュールを共有します。
+PythonBridgeはGDExtensionです。GDScriptからPythonを呼び出し、NumPy配列をコピーせずに共有できます。変数はインスタンスごとに独立しています。同じプロセス内では、CPythonインタープリターとインポート済みのモジュールを共有します。
 
 ## PythonBridgeを導入する
 
-Windows x64版のGodot 4.3以降と、通常のGILありの64ビット版CPython 3.11以降（3.x）を使います。以下の例ではPython 3.12を使います。最初の例にNumPyは不要です。
+Godot 4.3以降と、通常のGILありの64ビット版CPython 3.11以降（3.x）を使います。以下の例ではPython 3.12を使います。最初の例にNumPyは不要です。
 
-1. `demo/addons/python_bridge/bin/python_bridge.dll`の有無を確認します。ソースから導入する場合は、先に[拡張機能をビルド](#拡張機能をビルドする)します。
-2. `demo/addons/python_bridge`フォルダーを丸ごとGodotプロジェクトの`addons`フォルダーにコピーします。
-3. Godotでプロジェクトを開きます。`res://addons/python_bridge/python_bridge.gdextension`と`res://addons/python_bridge/bin/python_bridge.dll`があることを確認します。
+[リリースZIP](https://github.com/shiena/godot-python-bridge/releases)には3種類のライブラリが入っています。Godotが実行環境に合わせて選択します。PythonとGodotのCPUアーキテクチャをそろえてください。
+
+| 実行環境 | アドオンの `bin/` にあるファイル |
+|---|---|
+| Windows x86_64 | `python_bridge.dll` |
+| Linux x86_64 (glibc) | `libpython_bridge.x86_64.so` |
+| Linux ARM64 (glibc) | `libpython_bridge.arm64.so` |
+
+1. ZIPを展開し、`addons/python_bridge`をプロジェクトの`addons`にコピーします。ソースから使う場合は[拡張機能をビルド](#拡張機能をビルドする)し、`demo/addons/python_bridge`をコピーします。
+2. Godotでプロジェクトを開きます。GDExtensionは自動的に読み込まれます。
 
 ## Pythonの関数を呼び出す
 
 PythonBridgeはGodotのプロセス内でPythonを実行します。標準ライブラリを含む信頼できるPython環境を使います。環境に不備があると、初期化中にGodotが終了することがあります。
+
+### Windows
 
 PowerShellで次のコマンドを実行し、使用中のPythonのDLLを探します。
 
@@ -22,13 +31,28 @@ PowerShellで次のコマンドを実行し、使用中のPythonのDLLを探し�
 python -I -c "import sys, pathlib; print(pathlib.Path(sys.base_prefix) / ('python%d%d.dll' % sys.version_info[:2]))"
 ```
 
-シーンのNodeに次のスクリプトをアタッチします。`C:/Python312/python312.dll`をコマンドで確認したパスに置き換えます。GDScriptではパスの区切りに`/`を使います。
+### Linux
+
+共有ライブラリを含むCPythonを用意します。次のコマンドでライブラリと標準ライブラリの場所を指定します。同じシェルからGodotを起動してください。
+
+```bash
+export PYTHONNET_PYDLL="$(python3 -I -c 'import os, sysconfig as s; print(os.path.join(s.get_config_var("LIBDIR"), s.get_config_var("INSTSONAME")))')"
+export PYTHONHOME="$(python3 -I -c 'import sys; print(sys.base_prefix)')"
+test -f "$PYTHONNET_PYDLL" && echo "$PYTHONNET_PYDLL"
+```
+
+パスが表示されない場合は、`PYTHONNET_PYDLL`に実在する共有ライブラリの絶対パスを指定します。Ubuntu 24.04のx86_64版では、例として`/usr/lib/x86_64-linux-gnu/libpython3.12.so.1.0`を使えます。
+
+### GDScript
+
+シーンのNodeに次のスクリプトをアタッチします。Windowsでは`C:/Python312/python312.dll`をコマンドで確認したパスに置き換えます。GDScriptではパスの区切りに`/`を使います。
 
 ```gdscript
 extends Node
 
 func _ready() -> void:
-    OS.set_environment("PYTHONNET_PYDLL", "C:/Python312/python312.dll")
+    if OS.get_name() == "Windows":
+        OS.set_environment("PYTHONNET_PYDLL", "C:/Python312/python312.dll")
     var py := PythonBridge.new()
     if not py.last_error().is_empty():
         push_error(py.last_error())
@@ -53,18 +77,18 @@ func _ready() -> void:
 
 ## Python環境を選ぶ
 
-最初の`PythonBridge.new()`を呼び出す前に環境変数を設定します。起動元のシェルまたはGDScriptの`OS.set_environment()`を使います。Pythonを切り替えるときはGodotのプロセスを再起動します。拡張機能のDLLはそのまま使えます。
+最初の`PythonBridge.new()`を呼び出す前に環境変数を設定します。起動元のシェルまたはGDScriptの`OS.set_environment()`を使います。Pythonを切り替えるときはGodotのプロセスを再起動します。同じOSとCPU向けの拡張ライブラリはそのまま使えます。
 
 | 環境変数 | 用途 |
 |---|---|
-| `PYTHONNET_PYDLL` | PythonのDLLの絶対パスです。`PYTHONHOME`より優先します。 |
-| `PYTHONHOME` | Pythonのインストール先です。DLLのパスを省略すると、このフォルダーの`python3.dll`を探します。 |
-| `PYTHONBRIDGE_PATH` | モジュールの検索先をセミコロンで区切って指定します。初期化後に未登録のパスを`sys.path`の先頭に追加します。 |
+| `PYTHONNET_PYDLL` | DLLまたはLinuxのlibpython共有ライブラリの絶対パスです。Linuxでは必須です。 |
+| `PYTHONHOME` | Pythonのインストール先です。Linuxでは直下に`lib/python3.X/encodings`が必要です。WindowsではDLLのパスを省略すると、ここで`python3.dll`を探します。 |
+| `PYTHONBRIDGE_PATH` | モジュールの検索先をWindowsでは`;`、Linuxでは`:`で区切って指定します。初期化後に未登録のパスを`sys.path`の先頭に追加します。 |
 | `PYTHONPATH` | Python自身が使う検索パスです。Windowsの`._pth`ファイルによって無効になることがあります。 |
 
-DLLのパスと`PYTHONHOME`を両方とも省略すると、`python_bridge.dll`と同じフォルダーで`python3.dll`を探します。
+WindowsではDLLのパスと`PYTHONHOME`を両方とも省略すると、`python_bridge.dll`と同じフォルダーで`python3.dll`を探します。
 
-- **仮想環境**ではベースのPythonのDLLを使います。`PYTHONBRIDGE_PATH`に仮想環境の`Lib/site-packages`を追加します。
+- **仮想環境**ではベースのPythonの共有ライブラリを使います。`PYTHONBRIDGE_PATH`に仮想環境のWindowsの`Lib/site-packages`またはLinuxの`lib/python3.X/site-packages`を追加します。
 - **Windows埋め込み版**では、パッケージ全体を任意のフォルダーに展開します。`PYTHONNET_PYDLL`にバージョン番号付きのDLLを指定します。標準ライブラリのZIPと`._pth`はDLLと同じ場所に残します。`PYTHONBRIDGE_PATH`を使えば`._pth`の編集は不要です。配布時はPython環境と外部モジュールをGodotのPCKの外に置きます。
 
 ## 自作のPythonモジュールを読み込む
@@ -76,7 +100,7 @@ def scale(options):
     return [x * options.factor for x in options.values]
 ```
 
-最初の例の`_ready()`で、DLLの設定行を残します。その後の処理を次のコードに置き換え、1段インデントします。以降の例も、関数定義を除いてGDScriptの関数内に記述します。
+最初の例の`_ready()`で、Python環境の設定行を残します。その後の処理を次のコードに置き換え、1段インデントします。以降の例も、関数定義を除いてGDScriptの関数内に記述します。
 
 ```gdscript
 OS.set_environment("PYTHONBRIDGE_PATH", ProjectSettings.globalize_path("res://python"))
@@ -220,23 +244,35 @@ var result: PythonBuffer = py.with_gil(func():
 
 | 症状 | 確認すること |
 |---|---|
-| Godotが`PythonBridge`を認識しない | アドオンとDLLの配置を確認します。ビルド後にプロジェクトを開き直します。 |
-| `Cannot load`が表示される | DLLの絶対パスを確認します。GodotとPythonはどちらもWindows x64版を使います。 |
+| Godotが`PythonBridge`を認識しない | アドオンとライブラリの配置を確認します。ビルド後にプロジェクトを開き直します。 |
+| `Cannot load`が表示される | ライブラリの絶対パスとCPUアーキテクチャを確認します。Linuxでは信頼できるライブラリの依存関係を`ldd`で確認します。 |
 | `ModuleNotFoundError`が発生する | `py.evaluate("__import__('sys').path")`で検索先を確認します。初期化前にモジュールの親フォルダーを`PYTHONBRIDGE_PATH`に追加します。 |
 | 呼び出しが`null`を返す | 直後に`py.last_traceback()`を確認します。次の呼び出しでエラー情報が消えることがあります。 |
 
 ## 拡張機能をビルドする
 
-Git、C++コンパイラーのMinGW-w64、ビルドツールのSCons、開発用ヘッダーを含むCPythonを用意します。リポジトリのルートでPowerShellを開き、次のコマンドを実行します。
+対象のOSとCPU上でビルドします。Git、SCons、CPythonの開発用ヘッダーを用意します。WindowsではMinGW-w64、LinuxではGCCを使います。リポジトリのルートで次のコマンドを実行します。
 
-```powershell
+```sh
 git submodule update --init --recursive
 scons
 ```
 
-SConsはgodot-cpp 10.0.0-stableと拡張機能をビルドします。既定値は`api_version=4.3`と`target=template_release`です。`demo/addons/python_bridge/bin`に`python_bridge.dll`を配置します。ビルドにはCPython 3.11のLimited APIを使います。`scons python=C:/Python312/python.exe`でヘッダーの取得元を指定できます。この設定はビルド時だけ有効です。
+SConsはgodot-cpp 10.0.0-stableと拡張機能をビルドします。既定値は`api_version=4.3`と`target=template_release`です。`demo/addons/python_bridge/bin`に対象環境のライブラリを配置します。ビルドにはCPython 3.11のLimited APIを使います。`scons python=C:/Python312/python.exe`または`scons python=/usr/bin/python3.12`でヘッダーの取得元を指定できます。この設定はビルド時だけ有効です。
 
 ## テストを実行する
+
+### Linux
+
+Godot 4.3と4.8、`uv`を用意します。GodotHub CLIを使う場合は`bash test_abi.sh`で実行できます。実行ファイルを直接指定する場合は次の例を使います。
+
+```bash
+bash test_abi.sh /opt/godot/4.3/godot /opt/godot/4.8/godot
+```
+
+PRとリリースでは各環境で同じバイナリを使い、Python 3.11、3.12、3.13とNumPy 2.3.5で検証します。3環境の検証に成功すると、配布用のZIPを1つ作成します。
+
+### Windows
 
 テスト用のNumPy環境を`uv`で作成します。Godotのコンソール版のパスはインストール先に合わせます。リポジトリのルートで新しいPowerShellを開き、次のコマンドを実行します。
 

@@ -2,19 +2,28 @@
 
 [日本語](README.ja.md)
 
-PythonBridge is a Windows x64 GDExtension that lets you call Python from GDScript and share NumPy arrays without copying them. Each bridge has its own variables. All bridges in the process share one CPython interpreter and imported modules.
+PythonBridge is a GDExtension that lets you call Python from GDScript and share NumPy arrays without copying them. Each bridge has its own variables. All bridges in the process share one CPython interpreter and imported modules.
 
 ## Install PythonBridge
 
-Use Windows x64, Godot 4.3 or later, and a standard 64-bit CPython 3.x build with the GIL enabled (3.11 or later). The examples use Python 3.12. NumPy is optional.
+Use Godot 4.3 or later, and a standard 64-bit CPython 3.x build with the GIL enabled (3.11 or later). The examples use Python 3.12. NumPy is optional.
 
-1. Locate `demo/addons/python_bridge/bin/python_bridge.dll`. If you have a source checkout, [build the extension](#build-the-extension) first.
-2. Copy the entire `demo/addons/python_bridge` folder into your Godot project's `addons` folder.
-3. Open the project in Godot. Check that `res://addons/python_bridge/python_bridge.gdextension` and `res://addons/python_bridge/bin/python_bridge.dll` are present.
+The [release ZIP](https://github.com/shiena/godot-python-bridge/releases) contains all three libraries. Godot selects one for the running process. Use the same architecture for Python and Godot.
+
+| Platform | File in the add-on’s `bin/` directory |
+|---|---|
+| Windows x86_64 | `python_bridge.dll` |
+| Linux x86_64 (glibc) | `libpython_bridge.x86_64.so` |
+| Linux ARM64 (glibc) | `libpython_bridge.arm64.so` |
+
+1. Extract the ZIP and copy `addons/python_bridge` into your project’s `addons` directory. For a source checkout, [build the extension](#build-the-extension) and copy `demo/addons/python_bridge`.
+2. Open the project in Godot. The GDExtension loads automatically.
 
 ## Call your first Python function
 
 PythonBridge loads Python inside Godot. Use a trusted Python installation with its standard library. An incomplete installation can stop Godot during initialization.
+
+### Windows
 
 Run this command in PowerShell to find the Python DLL for your current interpreter.
 
@@ -22,13 +31,28 @@ Run this command in PowerShell to find the Python DLL for your current interpret
 python -I -c "import sys, pathlib; print(pathlib.Path(sys.base_prefix) / ('python%d%d.dll' % sys.version_info[:2]))"
 ```
 
-Attach this script to a **Node** in a scene. Replace `C:/Python312/python312.dll` with the path you found. Use forward slashes in GDScript.
+### Linux
+
+Use a CPython installation with a shared library. Set both paths in the shell you use to launch Godot.
+
+```bash
+export PYTHONNET_PYDLL="$(python3 -I -c 'import os, sysconfig as s; print(os.path.join(s.get_config_var("LIBDIR"), s.get_config_var("INSTSONAME")))')"
+export PYTHONHOME="$(python3 -I -c 'import sys; print(sys.base_prefix)')"
+test -f "$PYTHONNET_PYDLL" && echo "$PYTHONNET_PYDLL"
+```
+
+If no path appears, set `PYTHONNET_PYDLL` to the absolute path of your shared library, for example `/usr/lib/x86_64-linux-gnu/libpython3.12.so.1.0` on Ubuntu 24.04 x86_64.
+
+### GDScript
+
+Attach this script to a **Node** in a scene. On Windows, replace `C:/Python312/python312.dll` with the path you found. Use forward slashes in GDScript.
 
 ```gdscript
 extends Node
 
 func _ready() -> void:
-    OS.set_environment("PYTHONNET_PYDLL", "C:/Python312/python312.dll")
+    if OS.get_name() == "Windows":
+        OS.set_environment("PYTHONNET_PYDLL", "C:/Python312/python312.dll")
     var py := PythonBridge.new()
     if not py.last_error().is_empty():
         push_error(py.last_error())
@@ -53,18 +77,18 @@ Run the scene. The **Output** panel shows `9` or `9.0`, the result of Python's `
 
 ## Choose a Python environment
 
-Set the variables in the launching shell or with `OS.set_environment()` before the first `PythonBridge.new()`. Restart the Godot process to switch interpreters. You can reuse the same extension DLL.
+Set the variables in the launching shell or with `OS.set_environment()` before the first `PythonBridge.new()`. Restart the Godot process to switch interpreters. You can reuse the same extension binary on that platform.
 
 | Variable | Purpose |
 |---|---|
-| `PYTHONNET_PYDLL` | Absolute path to the Python DLL. Takes priority over `PYTHONHOME`. |
-| `PYTHONHOME` | Base Python installation. The bridge looks for `python3.dll` here if no DLL path is set. |
-| `PYTHONBRIDGE_PATH` | Extra module directories, separated by semicolons. The bridge adds missing entries to the start of `sys.path` after initialization. |
+| `PYTHONNET_PYDLL` | Absolute path to the Python DLL or Linux libpython shared library. Required on Linux. |
+| `PYTHONHOME` | Python prefix. Linux expects `lib/python3.X/encodings` under this directory. Windows looks for `python3.dll` here if no DLL path is set. |
+| `PYTHONBRIDGE_PATH` | Extra module directories, separated by `;` on Windows or `:` on Linux. The bridge adds missing entries to the start of `sys.path` after initialization. |
 | `PYTHONPATH` | Python's own module search path. A Windows `._pth` file can disable it. |
 
-If neither DLL setting is present, the bridge looks for `python3.dll` beside `python_bridge.dll`.
+On Windows, if neither DLL setting is present, the bridge looks for `python3.dll` beside `python_bridge.dll`.
 
-- **Virtual environment:** Use the base interpreter's DLL. Add the virtual environment's `Lib/site-packages` directory to `PYTHONBRIDGE_PATH`.
+- **Virtual environment:** Use the base interpreter's shared library. Add the virtual environment's `Lib/site-packages` (Windows) or `lib/python3.X/site-packages` (Linux) directory to `PYTHONBRIDGE_PATH`.
 - **Windows embeddable package:** Extract the complete package into a directory of your choice. Point `PYTHONNET_PYDLL` to its versioned DLL. Keep the standard library ZIP and `._pth` file together with the DLL. You can use `PYTHONBRIDGE_PATH` without editing `._pth`. Keep the runtime and external modules outside the Godot PCK.
 
 ## Import your own Python module
@@ -76,7 +100,7 @@ def scale(options):
     return [x * options.factor for x in options.values]
 ```
 
-In the first example, keep the DLL setting and replace the rest of `_ready()` with this code. Indent it one level. The remaining snippets also go inside a function unless they define one.
+In the first example, keep the runtime settings and replace the rest of `_ready()` with this code. Indent it one level. The remaining snippets also go inside a function unless they define one.
 
 ```gdscript
 OS.set_environment("PYTHONBRIDGE_PATH", ProjectSettings.globalize_path("res://python"))
@@ -220,23 +244,35 @@ var result: PythonBuffer = py.with_gil(func():
 
 | Symptom | What to check |
 |---|---|
-| Godot can't find `PythonBridge` | Check the add-on folder and DLL location. Reopen the project after building. |
-| `Cannot load` | Check the absolute DLL path and confirm that Godot and Python both use Windows x64. |
+| Godot can't find `PythonBridge` | Check the add-on folder and library location. Reopen the project after building. |
+| `Cannot load` | Verify the absolute library path and CPU architecture. On Linux, check dependencies with `ldd` on the trusted library. |
 | `ModuleNotFoundError` | Check `py.evaluate("__import__('sys').path")`. Add the directory containing your module to `PYTHONBRIDGE_PATH` before initialization. |
 | A call returns `null` | Read `py.last_traceback()` immediately. The next call can clear the error. |
 
 ## Build the extension
 
-Install Git, MinGW-w64 (C++ compiler), SCons (build tool), and CPython with development headers. Run these commands in PowerShell from the repository root.
+Build on the target OS and CPU. Install Git, SCons, CPython development headers and a C++ compiler (MinGW-w64 on Windows or GCC on Linux). Run these commands from the repository root.
 
-```powershell
+```sh
 git submodule update --init --recursive
 scons
 ```
 
-SCons builds godot-cpp 10.0.0-stable and the extension with `api_version=4.3` and `target=template_release`. It installs `python_bridge.dll` in `demo/addons/python_bridge/bin`. The build uses the CPython 3.11 Limited API. To select the headers, pass `scons python=C:/Python312/python.exe`. This setting only affects the build.
+SCons builds godot-cpp 10.0.0-stable and the extension with `api_version=4.3` and `target=template_release`. It installs the platform library in `demo/addons/python_bridge/bin`. The build uses the CPython 3.11 Limited API. To select the headers, pass `scons python=C:/Python312/python.exe` or `scons python=/usr/bin/python3.12`. This setting only affects the build.
 
 ## Run the tests
+
+### Linux
+
+Install Godot 4.3, Godot 4.8 and `uv`. Run `bash test_abi.sh` with GodotHub on your PATH, or pass the editor paths directly.
+
+```bash
+bash test_abi.sh /opt/godot/4.3/godot /opt/godot/4.8/godot
+```
+
+PR and release workflows test one binary per platform with Python 3.11, 3.12 and 3.13 and NumPy 2.3.5. The package job combines all three binaries in one ZIP after all tests pass.
+
+### Windows
 
 Use `uv` to prepare NumPy for the tests. Set the Godot console executable path to match your installation. Run the commands in a fresh PowerShell session from the repository root.
 

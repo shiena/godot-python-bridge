@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
-          name: python-bridge-windows-x86_64
+          name: python-bridge
       - name: Update plugin metadata and push the release commit and tag
         id: metadata
         env:
@@ -72,7 +72,7 @@ jobs:
           [[ -n "$name" && "$name" != *$'\n'* ]]
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
-          archive=python-bridge-windows-x86_64.zip
+          archive=python-bridge.zip
           (cd demo && zip -q "../$archive" addons/python_bridge/plugin.cfg)
           unzip -p "$archive" addons/python_bridge/plugin.cfg | cmp - "$cfg"
 
@@ -92,8 +92,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
-          archive="godot-python-bridge-$TAG-windows-x86_64.zip"
-          mv python-bridge-windows-x86_64.zip "$archive"
+          archive="godot-python-bridge-$TAG.zip"
+          mv python-bridge.zip "$archive"
           sha256sum "$archive" > "$archive.sha256"
           gh release create "$TAG" --verify-tag --title "$PLUGIN_NAME $TAG" \
             --generate-notes "$archive" "$archive.sha256"

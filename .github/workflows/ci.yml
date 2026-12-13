@@ -1,4 +1,4 @@
-name: Verify Windows add-on
+name: Verify PythonBridge
 
 on:
   pull_request:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  windows:
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
@@ -48,20 +48,95 @@ jobs:
           }
           ./test_abi.ps1 -GodotEditors $editors
 
-      - name: Package the tested add-on
+      - uses: actions/upload-artifact@v6
+        with:
+          name: binary-windows-x86_64
+          path: demo/addons/python_bridge/bin/python_bridge.dll
+          if-no-files-found: error
+          retention-days: 1
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+            sha43: fd52bb4ba8acc30ca5accd1c566d470ad7282f891ccc0995dfafabcf92bcf76280ce182bf9d80ebd885f3ed2165d01e1fc3f2928436b15498dfbd98656c2a45a
+            sha48: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+            sha43: bf559c7d24f2a7c8980d021c9e8c54baa66c5f3a1a0c1fb6fe73586eca63417fd365adf2e6c8be0b5944ab80da800fe4aa3a9024f58363f5dc3962e6127c0dc6
+            sha48: c137be7214ece88592209cb92d9b6e23c841941a2ddd919469232cff6acd284d9122cdec958bc791277da62b0520d828c370894601cbffc087054bcfa90a289c
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build with the CPython 3.11 Limited API
         run: |
-          $addon = 'dist/addons/python_bridge'
-          New-Item -Type Directory "$addon/bin" -Force | Out-Null
-          Copy-Item demo/addons/python_bridge/*.gdextension* $addon
-          Copy-Item demo/addons/python_bridge/plugin.cfg, demo/addons/python_bridge/python_bridge_plugin.gd* $addon
-          Copy-Item demo/addons/python_bridge/bin/python_bridge.dll "$addon/bin"
-          Copy-Item godot-cpp/LICENSE.md "$addon/LICENSE.godot-cpp.md"
-          Copy-Item README.md, README.ja.md dist/
-          Compress-Archive dist/* python-bridge-windows-x86_64.zip
+          python3 -m pip install --user scons uv
+          export PATH="$HOME/.local/bin:$PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          uv python install 3.11 3.12 3.13
+          scons -j4 platform=linux arch=${{ matrix.arch }} python="$(uv python find 3.11)" target=template_release api_version=4.3
+
+      - name: Test the same library with Godot 4.3 and 4.8 and Python 3.11 through 3.13
+        env:
+          ARCH: ${{ matrix.arch }}
+          SHA43: ${{ matrix.sha43 }}
+          SHA48: ${{ matrix.sha48 }}
+        run: |
+          editors=()
+          for version in 4.3 4.8; do
+            base="Godot_v$version-stable_linux.$ARCH"
+            archive="$RUNNER_TEMP/$base.zip"
+            url="https://github.com/godotengine/godot-builds/releases/download/$version-stable/$base.zip"
+            curl -fsSL --retry 3 "$url" -o "$archive"
+            hash=$SHA43
+            if [[ "$version" == 4.8 ]]; then hash=$SHA48; fi
+            echo "$hash  $archive" | sha512sum -c -
+            unzip -q "$archive" -d "$RUNNER_TEMP"
+            editors+=("$RUNNER_TEMP/$base")
+          done
+          bash test_abi.sh "${editors[@]}"
 
       - uses: actions/upload-artifact@v6
         with:
-          name: python-bridge-windows-x86_64
-          path: python-bridge-windows-x86_64.zip
+          name: binary-linux-${{ matrix.arch }}
+          path: demo/addons/python_bridge/bin/libpython_bridge.${{ matrix.arch }}.so
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: binary-*
+          path: dist/addons/python_bridge/bin
+          merge-multiple: true
+      - name: Package the three tested libraries
+        run: |
+          addon=dist/addons/python_bridge
+          for binary in python_bridge.dll libpython_bridge.x86_64.so libpython_bridge.arm64.so; do
+            test -s "$addon/bin/$binary"
+          done
+          cp demo/addons/python_bridge/{*.gdextension*,plugin.cfg,python_bridge_plugin.gd*} "$addon/"
+          cp godot-cpp/LICENSE.md "$addon/LICENSE.godot-cpp.md"
+          cp README.md README.ja.md dist/
+          (cd dist && zip -qr ../python-bridge.zip addons README.md README.ja.md)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: python-bridge
+          path: python-bridge.zip
           if-no-files-found: error
           retention-days: 7

@@ -5,3 +5,5 @@ reloadable = false
 
 [libraries]
 windows.x86_64 = "res://addons/python_bridge/bin/python_bridge.dll"
+linux.x86_64 = "res://addons/python_bridge/bin/libpython_bridge.x86_64.so"
+linux.arm64 = "res://addons/python_bridge/bin/libpython_bridge.arm64.so"

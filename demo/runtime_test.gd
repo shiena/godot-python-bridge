@@ -3,7 +3,7 @@ extends SceneTree
 func _initialize():
 	quit(1)
 	var args := OS.get_cmdline_user_args()
-	assert(args.size() == 2, "Expected a Python DLL and a module directory")
+	assert(args.size() == 2, "Expected a Python shared library and a module directory")
 	OS.set_environment("PYTHONNET_PYDLL", args[0] + ".missing")
 	var invalid := PythonBridge.new()
 	assert(not invalid.execute("pass") and not invalid.last_error().is_empty())

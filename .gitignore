@@ -4,6 +4,7 @@ demo/addons/python_bridge/bin/
 demo/.godothub/
 .sconsign.dblite
 src/*.o
+src/*.os
 src/*.obj
 /bin/
 /custom.py
