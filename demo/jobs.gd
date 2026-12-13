@@ -38,6 +38,7 @@ def fail():
 	job.progress_changed.connect(progress)
 	args[0] = 0
 	var pending := py.call_async("seen.append", [99])
+	assert(py.memory_stats().active_jobs == 1 and py.memory_stats().pending_jobs == 1)
 	assert(pending.cancel())
 	assert(not job.is_completed() and job.result() == null)
 	await job.completed

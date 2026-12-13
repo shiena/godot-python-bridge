@@ -19,6 +19,7 @@ void release_queue(PyObject *capsule) {
 PythonDeferred::~PythonDeferred() {
     if (pending.empty()) return;
     Gil gil;
+    stats->pending_notifications -= int64_t(pending.size());
     for (auto *args : pending) py::Py_DecRef(args);
 }
 
@@ -52,6 +53,7 @@ PyObject *PythonDeferred::enqueue(PyObject *self, PyObject *args) {
     PyObject *event = snapshot ? snapshot.get() : args;
     PyObject *discard = nullptr;
     if (q->pending.size() >= q->capacity) {
+        ++q->stats->dropped_notifications;
         if (q->policy == PythonBridge::QUEUE_ALL) {
             py::PyErr_SetString(*py::PyExc_BufferError, "Godot notification queue is full");
             return nullptr;
@@ -63,6 +65,7 @@ PyObject *PythonDeferred::enqueue(PyObject *self, PyObject *args) {
     const bool schedule = q->pending.empty() && !discard;
     py::Py_IncRef(event);
     q->pending.push_back(event);
+    if (!discard) ++q->stats->pending_notifications;
     if (schedule) callable_mp_static(&PythonDeferred::drain).call_deferred(q);
     if (discard) py::Py_DecRef(discard);
     return py::PyBool_FromLong(1);
@@ -76,15 +79,20 @@ void PythonDeferred::drain(Ref<PythonDeferred> queue) {
     }
     Ref<PythonBridge> bridge(Object::cast_to<PythonBridge>(ObjectDB::get_instance(queue->bridge_id)));
     for (auto *args : events) {
+        --queue->stats->pending_notifications;
         Variant params;
         {
             Gil gil;
             py::Owned release(args);
-            if (bridge.is_null() || !queue->target.is_valid()) continue;
+            if (bridge.is_null() || !queue->target.is_valid()) {
+                ++queue->stats->undeliverable_notifications;
+                continue;
+            }
             // Conversion must not acquire a busy session or overwrite a worker's error.
             params = bridge->convert(args, 0);
             if (py::PyErr_Occurred()) {
                 py::PyErr_Clear();
+                ++queue->stats->undeliverable_notifications;
                 ERR_PRINT("Cannot convert deferred Python arguments");
                 continue;
             }
@@ -105,6 +113,7 @@ Ref<PythonObject> PythonBridge::deferred_callable(Callable callback, QueuePolicy
     }
     Ref<PythonDeferred> queue;
     queue.instantiate();
+    queue->stats = stats;
     queue->bridge_id = get_instance_id();
     queue->target = callback;
     queue->capacity = policy == QUEUE_KEEP_LATEST ? 1 : size_t(capacity);

@@ -29,22 +29,22 @@ String PythonBridge::architecture() const {
 }
 
 String PythonBridge::python_version() const {
-    return scope ? String::utf8(py::Py_GetVersion()).get_slice(" ", 0) : String();
+    return initialized ? String::utf8(py::Py_GetVersion()).get_slice(" ", 0) : String();
 }
 
 String PythonBridge::python_library() const {
-    return scope ? py::library_path() : String();
+    return initialized ? py::library_path() : String();
 }
 
 String PythonBridge::python_home() const {
-    if (!scope) return {};
+    if (!initialized) return {};
     Gil gil;
     return as_text(py::PySys_GetObject("base_prefix"));
 }
 
 Array PythonBridge::sys_path() const {
     Array paths;
-    if (!scope) return paths;
+    if (!initialized) return paths;
     Gil gil;
     auto *list = py::PySys_GetObject("path");
     if (!list || !py::PyType_IsSubtype(Py_TYPE(list), py::PyList_Type)) return paths;
@@ -70,7 +70,7 @@ Dictionary PythonBridge::runtime_info() const {
     info["python_library"] = python_library();
     info["python_home"] = python_home();
     info["sys_path"] = sys_path();
-    if (scope) {
+    if (initialized) {
         Gil gil;
         auto *check = py::PySys_GetObject("_is_gil_enabled");
         py::Owned enabled(check ? py::PyObject_CallObject(check, nullptr) : nullptr);

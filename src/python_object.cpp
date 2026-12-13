@@ -111,6 +111,7 @@ void PythonObject::_bind_methods() {
 PythonObject::~PythonObject() {
     if (!value) return;
     Gil lock;
+    --bridge->stats->objects;
     py::Py_DecRef(value);
 }
 

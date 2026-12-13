@@ -23,6 +23,9 @@ class PythonBridge : public godot::RefCounted {
     friend class PythonJob;
     godot::Variant convert(PyObject *obj, int depth);
     std::vector<std::weak_ptr<godot::Ref<PythonDeferred>>> notifications;
+    std::shared_ptr<BridgeStats> stats = std::make_shared<BridgeStats>();
+    bool initialized = false;
+    bool replace_scope();
     PyObject *scope = nullptr;
     mutable std::recursive_mutex session;
     godot::Ref<PythonBuffer> current;
@@ -35,7 +38,7 @@ class PythonBridge : public godot::RefCounted {
     godot::Ref<PythonBuffer> buffer_from(PyObject *value, bool flat, bool report = true);
 
     std::unique_lock<std::recursive_mutex> enter() const;
-    void publish(Py_buffer &next);
+    godot::Ref<PythonBuffer> retain_buffer(const Py_buffer &next);
     bool fail();
     PyObject *run(godot::String code, int mode);
     PyObject *argument(const godot::Variant &v, int depth = 0);
@@ -51,7 +54,11 @@ public:
     godot::Ref<PythonJob> call_async(godot::String function, godot::Array args,
             godot::Dictionary kwargs, bool with_context);
     PythonBridge();
-    bool is_initialized() const { return scope != nullptr; }
+    godot::Dictionary memory_stats() const;
+    bool clear_buffer();
+    bool clear_scope();
+    int64_t collect_garbage();
+    bool is_initialized() const { return initialized; }
     godot::String python_version() const;
     godot::String python_home() const;
     godot::String python_library() const;

@@ -20,11 +20,14 @@ std::unique_lock<std::recursive_mutex> PythonBridge::enter() const {
     return guard;
 }
 
-void PythonBridge::publish(Py_buffer &next) {
+Ref<PythonBuffer> PythonBridge::retain_buffer(const Py_buffer &next) {
     Ref<PythonBuffer> buffer;
     buffer.instantiate();
     buffer->view = next;
-    current = buffer;
+    buffer->stats = stats;
+    ++stats->buffers;
+    stats->bytes += next.len;
+    return buffer;
 }
 
 void PythonBridge::clear_error() {
@@ -192,6 +195,7 @@ Ref<PythonObject> PythonBridge::wrap(PyObject *owned) {
     result.instantiate();
     result->bridge = Ref<PythonBridge>(this);
     result->value = owned;
+    ++stats->objects;
     return result;
 }
 
@@ -284,10 +288,7 @@ Ref<PythonBuffer> PythonBridge::buffer_from(PyObject *value, bool flat, bool rep
         if (flat) error += " with one dimension";
         return {};
     }
-    Ref<PythonBuffer> buffer;
-    buffer.instantiate();
-    buffer->view = next;
-    return buffer;
+    return retain_buffer(next);
 }
 
 bool PythonBridge::set_var(String name, Variant value) {
@@ -332,6 +333,10 @@ bool PythonBridge::remove_var(String name) {
 }
 
 void PythonBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("memory_stats"), &PythonBridge::memory_stats);
+    ClassDB::bind_method(D_METHOD("clear_buffer"), &PythonBridge::clear_buffer);
+    ClassDB::bind_method(D_METHOD("clear_scope"), &PythonBridge::clear_scope);
+    ClassDB::bind_method(D_METHOD("collect_garbage"), &PythonBridge::collect_garbage);
     ClassDB::bind_method(D_METHOD("call_async", "function", "args", "kwargs", "with_context"),
             &PythonBridge::call_async, DEFVAL(Array()), DEFVAL(Dictionary()), DEFVAL(false));
     BIND_ENUM_CONSTANT(QUEUE_ALL);
@@ -380,14 +385,51 @@ void PythonBridge::_bind_methods() {
 
 PythonBridge::PythonBridge() {
     error = py::initialize();
-    if (!error.is_empty()) return;
+    if (error.is_empty()) initialized = replace_scope();
+}
+
+bool PythonBridge::clear_scope() {
+    auto guard = enter();
+    return guard && initialized && replace_scope();
+}
+
+bool PythonBridge::replace_scope() {
     Gil lock;
-    scope = py::PyDict_New();
-    if (!scope || py::PyDict_SetItemString(scope, "__builtins__", py::PyEval_GetBuiltins()) < 0) {
-        fail();
-        py::Py_DecRef(scope);
-        scope = nullptr;
-    }
+    py::Owned fresh(py::PyDict_New());
+    if (!fresh || py::PyDict_SetItemString(fresh.get(), "__builtins__", py::PyEval_GetBuiltins()) < 0)
+        return fail();
+    auto *previous = scope;
+    scope = fresh.release();
+    clear_error();
+    if (previous) py::Py_DecRef(previous);
+    return true;
+}
+
+bool PythonBridge::clear_buffer() {
+    auto guard = enter();
+    if (!guard || !scope) return false;
+    current.unref();
+    return true;
+}
+
+int64_t PythonBridge::collect_garbage() {
+    auto guard = enter();
+    if (!guard || !scope) return -1;
+    Gil lock;
+    return py::PyGC_Collect();
+}
+
+Dictionary PythonBridge::memory_stats() const {
+    Dictionary result;
+    result["live_objects"] = stats->objects.load();
+    result["live_buffers"] = stats->buffers.load();
+    result["retained_buffer_bytes"] = stats->bytes.load();
+    result["pending_jobs"] = stats->pending_jobs.load();
+    result["active_jobs"] = stats->active_jobs.load();
+    result["pending_notifications"] = stats->pending_notifications.load();
+    result["undeliverable_notifications"] = stats->undeliverable_notifications.load();
+    result["dropped_notifications"] = stats->dropped_notifications.load();
+    return result;
 }
 
 PythonBridge::~PythonBridge() {
@@ -476,7 +518,7 @@ bool PythonBridge::share(String expression) {
         if (!py::PyErr_Occurred()) py::PyErr_SetString(*py::PyExc_TypeError, "Expected bytearray");
         return fail();
     }
-    publish(next);
+    current = retain_buffer(next);
     return true;
 }
 

@@ -134,6 +134,8 @@ Ref<Image> PythonBuffer::to_image(Image::Format format) const {
 PythonBuffer::~PythonBuffer() {
     if (view.obj) {
         Gil lock;
+        --stats->buffers;
+        stats->bytes -= view.len;
         py::PyBuffer_Release(&view);
     }
 }

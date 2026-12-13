@@ -93,6 +93,7 @@
     X(PyExc_ReferenceError) \
     X(PyMemoryView_GetContiguous) \
     X(PyExc_BufferError) \
+    X(PyGC_Collect) \
     X(Py_IncRef)
 
 namespace py {

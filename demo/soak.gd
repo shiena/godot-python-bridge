@@ -216,7 +216,7 @@ func exercise_array() -> bool:
 	if not check(same != null and same.address() == a.address() and total != null
 		and total.as_int() == n * offset + (n * (n - 1) >> 1), "zero-copy address / checksum"): return false
 	# call_buffer keeps a current buffer per bridge. Replace those references first.
-	if not check(py.share("bytearray(1)") and py2.share("bytearray(1)"), "replace current buffers"): return false
+	if not check(py.clear_buffer() and py2.clear_buffer(), "replace current buffers"): return false
 	a = null
 	if not check(py.evaluate("last_array() is not None") == "True" and same.read_number(0) == offset, "buffer retention"): return false
 	same = null
@@ -265,7 +265,8 @@ func queue_test() -> bool:
 		queue_received += queue_actual[key].size()
 		for value in expected[key]:
 			if value not in queue_actual[key]: queue_missing += 1
-	queue_policy_drops += 9
+	queue_policy_drops = py.memory_stats().dropped_notifications
+	if not check(queue_policy_drops == (queue_cycles + 1) * 9, "notification drop accounting"): return false
 	if not check(expected == queue_actual, "notification payload/order: " + str(queue_actual)): return false
 	queue_cycles += 1
 	return true
@@ -332,6 +333,7 @@ func report(event: String) -> void:
 		"counted_bridge_calls": call_count, "arrays_checked": arrays, "packed_exchanges": packed_exchanges, "unintended_notification_missing": queue_missing,
 		"expected_notifications": queue_expected, "received_notifications": queue_received,
 		"policy_drops_or_rejections": queue_policy_drops, "queue_cycles": queue_cycles,
+		"bridge_stats": [py.memory_stats(), py2.memory_stats()] if py != null else [],
 		"job_cycles": job_cycles, "errors": int(failed), "scalar_us": quantiles(call_us),
 		"main_frame_gap_us": quantiles(frame_us)})
 	call_us.clear()

@@ -161,6 +161,8 @@ void PythonJob::run(void *userdata) {
 }
 
 void PythonJob::start() {
+    --bridge->stats->pending_jobs;
+    ++bridge->stats->active_jobs;
     if (!control->cancelled && error.is_empty()) {
         task_id = WorkerThreadPool::get_singleton()->add_native_task(run, this, false, "PythonBridge");
         if (task_id != WorkerThreadPool::INVALID_TASK_ID) return;
@@ -179,6 +181,7 @@ void PythonJob::finish(Ref<PythonJob> job) {
     job->args.clear();
     job->kwargs.clear();
     job->seconds = job->elapsed_time();
+    --job->bridge->stats->active_jobs;
     job->completed = true;
     job->emit_signal("completed");
     auto &queue = queues.at(id);
@@ -217,6 +220,7 @@ Ref<PythonJob> PythonBridge::call_async(String function, Array args, Dictionary 
         job->with_context = with_context;
     }
     auto &queue = queues[get_instance_id()];
+    ++stats->pending_jobs;
     queue.push_back(job);
     if (queue.size() == 1) job->start();
     return job;

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <Python.h>
+#include "bridge_stats.hpp"
+#include <memory>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
@@ -15,6 +17,7 @@
 class PythonBuffer : public godot::RefCounted {
     GDCLASS(PythonBuffer, godot::RefCounted)
     friend class PythonBridge;
+    std::shared_ptr<BridgeStats> stats;
     Py_buffer view{};
     mutable std::mutex data_mutex;
 
