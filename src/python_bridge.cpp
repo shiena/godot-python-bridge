@@ -25,21 +25,31 @@ void PythonBridge::publish(Py_buffer &next) {
 
 void PythonBridge::clear_error() {
     error = "";
-    traceback = "";
+    exception.unref();
 }
 
 String PythonBridge::last_traceback() const {
     auto guard = enter();
     if (!guard) return "Bridge busy in another GIL scope";
-    return traceback.is_empty() ? error : traceback;
+    return exception.is_valid() ? exception->trace : error;
+}
+
+Ref<PythonException> PythonBridge::last_exception() const {
+    auto guard = enter();
+    return guard ? exception : Ref<PythonException>();
 }
 
 bool PythonBridge::fail() {
     PyObject *type, *exc, *traceback;
     py::PyErr_Fetch(&type, &exc, &traceback);
     if (type) py::PyErr_NormalizeException(&type, &exc, &traceback);
-    this->traceback = "";
+    exception.unref();
     if (type && exc) {
+        exception.instantiate();
+        py::Owned name(py::PyObject_GetAttrString(type, "__name__"));
+        const char *n = name ? py::PyUnicode_AsUTF8AndSize(name.get(), nullptr) : nullptr;
+        if (n) exception->name = String::utf8(n);
+        py::PyErr_Clear();
         py::Owned module(py::PyImport_ImportModule("traceback"));
         py::Owned format(module ? py::PyObject_GetAttrString(module.get(), "format_exception") : nullptr);
         py::Owned none(py::Py_BuildValue(""));
@@ -48,7 +58,7 @@ bool PythonBridge::fail() {
         py::Owned sep(lines ? py::PyUnicode_FromStringAndSize("", 0) : nullptr);
         py::Owned text(sep ? py::PyUnicode_Join(sep.get(), lines.get()) : nullptr);
         const char *utf8 = text ? py::PyUnicode_AsUTF8AndSize(text.get(), nullptr) : nullptr;
-        if (utf8) this->traceback = String::utf8(utf8);
+        if (utf8) exception->trace = String::utf8(utf8);
         py::PyErr_Clear();
     }
     py::Py_DecRef(type);
@@ -56,6 +66,10 @@ bool PythonBridge::fail() {
     PyObject *msg = exc ? py::PyObject_Str(exc) : nullptr;
     const char *s = msg ? py::PyUnicode_AsUTF8AndSize(msg, nullptr) : nullptr;
     error = s ? String::utf8(s) : String("Python error");
+    if (exception.is_valid()) {
+        exception->detail = error;
+        if (exception->trace.is_empty()) exception->trace = error;
+    }
     py::Py_DecRef(msg);
     py::Py_DecRef(exc);
     py::PyErr_Clear();
@@ -241,7 +255,53 @@ Ref<PythonBuffer> PythonBridge::buffer_from(PyObject *value, bool flat) {
     return buffer;
 }
 
+bool PythonBridge::set_var(String name, Variant value) {
+    auto guard = enter();
+    if (!guard || !scope) return false;
+    Gil lock;
+    clear_error();
+    py::Owned key(argument(name));
+    if (!key) return fail();
+    py::Owned item(argument(value));
+    if (!item || py::PyDict_SetItem(scope, key.get(), item.get()) < 0) return fail();
+    return true;
+}
+
+Ref<PythonObject> PythonBridge::get_var(String name) {
+    auto guard = enter();
+    if (!guard || !scope) return {};
+    Gil lock;
+    clear_error();
+    py::Owned key(argument(name));
+    return wrap(key ? py::PyObject_GetItem(scope, key.get()) : nullptr);
+}
+
+bool PythonBridge::has_var(String name) {
+    auto guard = enter();
+    if (!guard || !scope) return false;
+    Gil lock;
+    clear_error();
+    py::Owned key(argument(name));
+    int found = key ? py::PyDict_Contains(scope, key.get()) : -1;
+    return found < 0 ? fail() : found != 0;
+}
+
+bool PythonBridge::remove_var(String name) {
+    auto guard = enter();
+    if (!guard || !scope) return false;
+    Gil lock;
+    clear_error();
+    py::Owned key(argument(name));
+    if (!key || py::PyDict_DelItem(scope, key.get()) < 0) return fail();
+    return true;
+}
+
 void PythonBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("last_exception"), &PythonBridge::last_exception);
+    ClassDB::bind_method(D_METHOD("set_var", "name", "value"), &PythonBridge::set_var);
+    ClassDB::bind_method(D_METHOD("get_var", "name"), &PythonBridge::get_var);
+    ClassDB::bind_method(D_METHOD("has_var", "name"), &PythonBridge::has_var);
+    ClassDB::bind_method(D_METHOD("remove_var", "name"), &PythonBridge::remove_var);
     ClassDB::bind_method(D_METHOD("last_traceback"), &PythonBridge::last_traceback);
     ClassDB::bind_method(D_METHOD("import_module", "name"), &PythonBridge::import_module);
     ClassDB::bind_method(D_METHOD("create_scope", "values"), &PythonBridge::create_scope, DEFVAL(Dictionary()));
@@ -285,11 +345,11 @@ PythonBridge::~PythonBridge() {
 Variant PythonBridge::with_gil(Callable callback) {
     auto guard = enter();
     if (!guard || !scope) return Variant();
+    clear_error();
     if (!callback.is_valid()) {
         error = "Invalid callback";
         return Variant();
     }
-    clear_error();
     Gil lock;
     return callback.call();
 }
@@ -320,6 +380,10 @@ String PythonBridge::evaluate(String expression) {
     String value;
     if (s) value = String::utf8(s);
     else fail();
+    if (exception.is_valid()) {
+        exception->detail = error;
+        if (exception->trace.is_empty()) exception->trace = error;
+    }
     py::Py_DecRef(msg);
     py::Py_DecRef(result);
     return value;

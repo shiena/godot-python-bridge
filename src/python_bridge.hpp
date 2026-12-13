@@ -1,6 +1,7 @@
 #pragma once
 
 #include "python_buffer.hpp"
+#include "python_exception.hpp"
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/callable.hpp>
@@ -17,7 +18,7 @@ class PythonBridge : public godot::RefCounted {
     mutable std::recursive_mutex session;
     godot::Ref<PythonBuffer> current;
     godot::String error;
-    godot::String traceback;
+    godot::Ref<PythonException> exception;
 
     void clear_error();
     godot::Ref<PythonObject> wrap(PyObject *owned);
@@ -36,6 +37,11 @@ protected:
 
 public:
     PythonBridge();
+    godot::Ref<PythonException> last_exception() const;
+    bool set_var(godot::String name, godot::Variant value);
+    godot::Ref<PythonObject> get_var(godot::String name);
+    bool has_var(godot::String name);
+    bool remove_var(godot::String name);
     ~PythonBridge();
     godot::Variant with_gil(godot::Callable callback);
     godot::String last_error() const;

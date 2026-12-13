@@ -101,6 +101,20 @@
 				Runs Python statements in this bridge's namespace. Variables and functions remain available to later calls. Returns [code]false[/code] on failure. Use [method last_traceback] to inspect the exception.
 			</description>
 		</method>
+		<method name="get_var">
+			<return type="PythonObject" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the variable named by [param name]. A missing name returns null and records a KeyError.
+			</description>
+		</method>
+		<method name="has_var">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Checks whether [param name] exists in this bridge's namespace.
+			</description>
+		</method>
 		<method name="import_module">
 			<return type="PythonObject" />
 			<param index="0" name="name" type="String" />
@@ -112,6 +126,12 @@
 			<return type="String" />
 			<description>
 				Returns the most recent error message or an empty string. Check immediately after a failed operation. Calls on objects from this bridge share the same error state.
+			</description>
+		</method>
+		<method name="last_exception" qualifiers="const">
+			<return type="PythonException" />
+			<description>
+				Returns the latest Python exception snapshot, or null if no Python exception was recorded.
 			</description>
 		</method>
 		<method name="last_traceback" qualifiers="const">
@@ -132,6 +152,21 @@
 			<param index="0" name="index" type="int" />
 			<description>
 				Returns the element at [param index] as a floating-point number, or [constant @GDScript.NAN] if there is no buffer or the index is out of range.
+			</description>
+		</method>
+		<method name="remove_var">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Removes [param name] from this bridge's namespace. A missing name returns false and records a KeyError.
+			</description>
+		</method>
+		<method name="set_var">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Stores [param value] under [param name] in this bridge's namespace without parsing Python code.
 			</description>
 		</method>
 		<method name="share">

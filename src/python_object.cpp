@@ -16,7 +16,9 @@ bool instance(PyObject *obj, PyTypeObject *type) {
     return py::PyType_IsSubtype(Py_TYPE(obj), type);
 }
 
-Variant convert(PyObject *obj, int depth) {
+}
+
+Variant PythonObject::convert(PyObject *obj, int depth) const {
     if (depth > 32) {
         py::PyErr_SetString(*py::PyExc_ValueError, "Nested result exceeds depth limit");
         return {};
@@ -25,6 +27,25 @@ Variant convert(PyObject *obj, int depth) {
     if (instance(obj, py::PyLong_Type)) return int64_t(py::PyLong_AsLongLong(obj));
     if (instance(obj, py::PyFloat_Type)) return py::PyFloat_AsDouble(obj);
     if (instance(obj, py::PyUnicode_Type)) return string_value(obj);
+    if (instance(obj, py::PyDict_Type)) {
+        Dictionary result;
+        py::Owned items(py::PyDict_Items(obj));
+        if (!items) return {};
+        Py_ssize_t size = py::PySequence_Size(items.get());
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            py::Owned pair(py::PySequence_GetItem(items.get(), i));
+            if (!pair) return {};
+            py::Owned key(py::PySequence_GetItem(pair.get(), 0));
+            py::Owned item(py::PySequence_GetItem(pair.get(), 1));
+            if (!key || !item) return {};
+            Variant index = convert(key.get(), depth + 1);
+            if (py::PyErr_Occurred()) return {};
+            Variant element = convert(item.get(), depth + 1);
+            if (py::PyErr_Occurred()) return {};
+            result[index] = element;
+        }
+        return result;
+    }
     if (instance(obj, py::PyList_Type) || instance(obj, py::PyTuple_Type)) {
         Array array;
         Py_ssize_t size = py::PySequence_Size(obj);
@@ -39,12 +60,27 @@ Variant convert(PyObject *obj, int depth) {
         return array;
     }
     py::Owned none(py::Py_BuildValue(""));
-    if (obj != none.get()) py::PyErr_SetString(*py::PyExc_TypeError, "Unsupported array element");
-    return {};
-}
+    if (!none || obj == none.get()) return {};
+    if (py::PyObject_CheckBuffer(obj)) {
+        Ref<PythonBuffer> buffer = bridge->buffer_from(obj, false);
+        if (buffer.is_valid()) {
+            if (instance(obj, py::PyBytes_Type) || instance(obj, py::PyByteArray_Type))
+                return buffer->copy_bytes();
+            return buffer;
+        }
+        // Unsupported formats are still usable as Python objects.
+        bridge->clear_error();
+    }
+    py::Py_IncRef(obj);
+    return bridge->wrap(obj);
 }
 
 void PythonObject::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("to_variant"), &PythonObject::to_variant);
+    ClassDB::bind_method(D_METHOD("as_dictionary"), &PythonObject::as_dictionary);
+    ClassDB::bind_method(D_METHOD("is_callable"), &PythonObject::is_callable);
+    ClassDB::bind_method(D_METHOD("is_iterable"), &PythonObject::is_iterable);
+    ClassDB::bind_method(D_METHOD("is_instance", "type"), &PythonObject::is_instance);
     ClassDB::bind_method(D_METHOD("invoke_method", "name", "args", "kwargs"), &PythonObject::invoke_method, DEFVAL(Array()), DEFVAL(Dictionary()));
     ClassDB::bind_method(D_METHOD("has_attr", "name"), &PythonObject::has_attr);
     ClassDB::bind_method(D_METHOD("del_attr", "name"), &PythonObject::del_attr);
@@ -262,5 +298,38 @@ String PythonObject::repr() const {
     return access<String>([&] {
         py::Owned text(py::PyObject_Repr(value));
         return text ? string_value(text.get()) : String();
+    });
+}
+
+Variant PythonObject::to_variant() const {
+    return access<Variant>([&] { return convert(value, 0); });
+}
+
+Dictionary PythonObject::as_dictionary() const {
+    return access<Dictionary>([&] {
+        if (!instance(value, py::PyDict_Type)) {
+            py::PyErr_SetString(*py::PyExc_TypeError, "Expected dict");
+            return Dictionary();
+        }
+        Variant result = convert(value, 0);
+        return result.get_type() == Variant::DICTIONARY ? Dictionary(result) : Dictionary();
+    });
+}
+
+bool PythonObject::is_callable() const {
+    return access<bool>([&] { return py::PyCallable_Check(value) != 0; });
+}
+
+bool PythonObject::is_iterable() const {
+    return access<bool>([&] {
+        py::Owned iter(py::PyObject_GetIter(value));
+        if (!iter && py::PyErr_ExceptionMatches(*py::PyExc_TypeError)) py::PyErr_Clear();
+        return bool(iter);
+    });
+}
+
+bool PythonObject::is_instance(const Ref<PythonObject> &type) const {
+    return access<bool>([&] {
+        return type.is_valid() && py::PyObject_IsInstance(value, type->value) == 1;
     });
 }

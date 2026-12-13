@@ -8,6 +8,7 @@ class PythonObject : public godot::RefCounted {
     godot::Ref<PythonBridge> bridge;
     PyObject *value = nullptr;
 
+    godot::Variant convert(PyObject *obj, int depth) const;
     template<class Result, class Operation>
     Result access(Operation operation) const;
 
@@ -16,6 +17,11 @@ protected:
 
 public:
     ~PythonObject();
+    godot::Variant to_variant() const;
+    godot::Dictionary as_dictionary() const;
+    bool is_callable() const;
+    bool is_iterable() const;
+    bool is_instance(const godot::Ref<PythonObject> &type) const;
     godot::Ref<PythonObject> invoke_method(godot::String name, godot::Array args, godot::Dictionary kwargs) const;
     bool has_attr(godot::String name) const;
     bool del_attr(godot::String name);

@@ -8,6 +8,7 @@ using namespace godot;
 
 void initialize_bridge(ModuleInitializationLevel level) {
     if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+        GDREGISTER_ABSTRACT_CLASS(PythonException);
         GDREGISTER_CLASS(PythonBuffer);
         GDREGISTER_ABSTRACT_CLASS(PythonObject);
         GDREGISTER_CLASS(PythonBridge);

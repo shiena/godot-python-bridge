@@ -71,6 +71,15 @@
     X(PyObject_Repr) \
     X(PyErr_ExceptionMatches) \
     X(PyExc_AttributeError) \
+    X(PyDict_Type) \
+    X(PyDict_Items) \
+    X(PyDict_Contains) \
+    X(PyDict_DelItem) \
+    X(PyBytes_Type) \
+    X(PyObject_CheckBuffer) \
+    X(PyCallable_Check) \
+    X(PyObject_IsInstance) \
+    X(PyObject_GetIter) \
     X(Py_IncRef)
 
 namespace py {

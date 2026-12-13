@@ -36,6 +36,12 @@
 				Returns a shared [PythonBuffer] for a C-contiguous numeric array, including multidimensional arrays. Supports native-endian integers, float32, and float64. Returns [code]null[/code] on failure. This leaves the bridge's current buffer unchanged.
 			</description>
 		</method>
+		<method name="as_dictionary" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Converts a Python dict recursively using [method to_variant]. Check the bridge error if the dictionary is empty.
+			</description>
+		</method>
 		<method name="as_float" qualifiers="const">
 			<return type="float" />
 			<description>
@@ -121,6 +127,25 @@
 				Calls the method named by [param name] with positional [param args]. Returns null if lookup or invocation fails. Pass keyword arguments in [param kwargs] using string keys.
 			</description>
 		</method>
+		<method name="is_callable" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true for Python callables.
+			</description>
+		</method>
+		<method name="is_instance" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="type" type="PythonObject" />
+			<description>
+				Checks Python isinstance against [param type].
+			</description>
+		</method>
+		<method name="is_iterable" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Attempts to get an iterator without consuming an element.
+			</description>
+		</method>
 		<method name="is_none" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -153,6 +178,12 @@
 			<param index="1" name="value" type="Variant" />
 			<description>
 				Assigns [param value] at [param key] in a mutable mapping or sequence.
+			</description>
+		</method>
+		<method name="to_variant" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Converts scalars, lists, tuples and dictionaries recursively. Python None becomes null. Byte strings are copied to PackedByteArray. Supported numeric buffers become PythonBuffer and other values remain PythonObject. Nesting beyond 32 levels fails.
 			</description>
 		</method>
 		<method name="type_name" qualifiers="const">

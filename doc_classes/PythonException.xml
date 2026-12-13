@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PythonException" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		A snapshot of a Python exception.
+	</brief_description>
+	<description>
+		Use [method PythonBridge.last_exception] after a failed call. This object keeps only text, so later bridge calls do not overwrite the saved error.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the exception message.
+			</description>
+		</method>
+		<method name="traceback" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the formatted traceback or a message if no traceback was available.
+			</description>
+		</method>
+		<method name="type_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the exception class name, for example [code]KeyError[/code].
+			</description>
+		</method>
+	</methods>
+</class>
