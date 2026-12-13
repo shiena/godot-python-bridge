@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PythonObject" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Retains a Python value for use from GDScript.
+	</brief_description>
+	<description>
+		Obtain an object from [PythonBridge] or another [PythonObject]. The object keeps its originating bridge alive. A Python [code]None[/code] result is a valid object. A failed lookup or call returns Godot [code]null[/code].
+		[codeblock]
+		var py := PythonBridge.new()
+		var math_module := py.import_module("math")
+		if math_module != null:
+		    var parts := math_module.get_attr("modf").invoke([2.75])
+		    if parts != null:
+		        print(parts.get_item(0).as_float()) # 0.75
+		[/codeblock]
+		Check [method PythonBridge.last_error] immediately after a conversion to distinguish a default value from an error.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="as_array" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Converts a Python list or tuple to an [Array]. Supports nested lists and tuples containing integers, floats, booleans, strings, and [code]None[/code]. Returns an empty array on failure.
+			</description>
+		</method>
+		<method name="as_bool" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns the Python truth value of this object. Returns [code]false[/code] on failure.
+			</description>
+		</method>
+		<method name="as_buffer" qualifiers="const">
+			<return type="PythonBuffer" />
+			<description>
+				Returns a shared [PythonBuffer] for a C-contiguous numeric array, including multidimensional arrays. Supports native-endian integers, float32, and float64. Returns [code]null[/code] on failure. This leaves the bridge's current buffer unchanged.
+			</description>
+		</method>
+		<method name="as_float" qualifiers="const">
+			<return type="float" />
+			<description>
+				Converts a Python number to a floating-point value. Returns [code]0.0[/code] on failure.
+			</description>
+		</method>
+		<method name="as_int" qualifiers="const">
+			<return type="int" />
+			<description>
+				Converts an integer or an object implementing [code]__index__[/code] to a signed 64-bit integer. Returns [code]0[/code] on overflow or conversion failure.
+			</description>
+		</method>
+		<method name="as_string" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the result of Python's [code]str()[/code] as a Godot string, or an empty string on failure.
+			</description>
+		</method>
+		<method name="get_attr" qualifiers="const">
+			<return type="PythonObject" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the Python attribute named by [param name], or [code]null[/code] on failure. Use [method invoke] on a callable attribute to call a method.
+			</description>
+		</method>
+		<method name="get_item" qualifiers="const">
+			<return type="PythonObject" />
+			<param index="0" name="key" type="Variant" />
+			<description>
+				Returns the result of Python indexing with [param key]. Supports sequence indices and dictionary keys. Returns [code]null[/code] if the operation fails.
+			</description>
+		</method>
+		<method name="invoke" qualifiers="const">
+			<return type="PythonObject" />
+			<param index="0" name="args" type="Array" default="[]" />
+			<description>
+				Calls this Python object with positional [param args]. Godot scalars, arrays, dictionaries, and [code]null[/code] convert to Python values. A [PythonObject] or [PythonBuffer] passes the original Python object. Returns [code]null[/code] on failure.
+			</description>
+		</method>
+		<method name="invoke_captured" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="args" type="Array" default="[]" />
+			<description>
+				Calls [method invoke] with [param args] while capturing Python output. The dictionary contains [code]result[/code], [code]stdout[/code], and [code]stderr[/code]. An exception leaves the result null. Setup failure returns an empty dictionary. Python streams are shared, so output from concurrent jobs can appear in the capture.
+			</description>
+		</method>
+		<method name="is_none" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this object represents Python [code]None[/code]. Check for Godot [code]null[/code] before calling this method.
+			</description>
+		</method>
+		<method name="set_attr">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Sets the attribute named by [param name] to the converted [param value]. Returns [code]false[/code] if conversion or assignment fails.
+			</description>
+		</method>
+		<method name="type_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the Python type's short name, such as [code]list[/code] or [code]int[/code], or an empty string on failure.
+			</description>
+		</method>
+	</methods>
+</class>

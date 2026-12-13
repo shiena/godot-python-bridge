@@ -49,6 +49,8 @@ env = SConscript("godot-cpp/SConstruct", {"env": env, "customs": customs})
 env.Append(CPPDEFINES=[("Py_LIMITED_API", "0x030B0000")],
            CPPPATH=["src/", str(root / "include")])
 sources = Glob("src/*.cpp")
+# The same DLL serves the editor and exported games.
+sources += env.GodotCPPDocData("bin/gen/doc_data.gen.cpp", source=Glob("doc_classes/*.xml"))
 
 suffix = env["suffix"].replace(".dev", "").replace(".universal", "")
 filename = env.subst("$SHLIBPREFIX") + libname + suffix + env.subst("$SHLIBSUFFIX")

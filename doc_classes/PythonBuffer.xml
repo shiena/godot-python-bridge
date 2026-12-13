@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PythonBuffer" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Holds a shared view of Python memory without copying the underlying data.
+	</brief_description>
+	<description>
+		Obtain a buffer from [method PythonBridge.call_buffer], [method PythonBridge.current_buffer], or [method PythonObject.as_buffer]. Keeping a reference to this object keeps the Python buffer alive even after the bridge is released.
+		[codeblock]
+		var py := PythonBridge.new()
+		var data := py.call_buffer("bytearray", [4])
+		if data != null:
+		    data.write_byte(0, 42)
+		    print(data.copy_bytes()) # [42, 0, 0, 0]
+		[/codeblock]
+		Do not force a resize while a view exists. Synchronize writes through other views or native pointers separately.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="address" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the address of the first byte for native code. Keep this [PythonBuffer] alive for as long as the pointer is in use. Check [method size] before accessing memory.
+			</description>
+		</method>
+		<method name="buffer_format" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the Python buffer format string. Common codes include [code]B[/code] for unsigned bytes, [code]f[/code] for float32, and [code]d[/code] for float64.
+			</description>
+		</method>
+		<method name="copy_bytes" qualifiers="const">
+			<return type="PackedByteArray" />
+			<description>
+				Copies the raw bytes into an independent [PackedByteArray]. Later writes to the Python buffer do not affect the copy.
+			</description>
+		</method>
+		<method name="copy_float32" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<description>
+				Copies float32 elements into a flat [PackedFloat32Array]. Returns an empty array for other element formats or an empty buffer.
+			</description>
+		</method>
+		<method name="count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the total number of elements across all dimensions. For example, a 2 by 3 array contains 6 elements.
+			</description>
+		</method>
+		<method name="ndim" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of dimensions. See [method shape] for the length of each dimension.
+			</description>
+		</method>
+		<method name="read_byte" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the unsigned byte at offset [param index], or [code]-1[/code] for an invalid offset. The offset counts bytes regardless of element type.
+			</description>
+		</method>
+		<method name="read_number" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Reads the element at zero-based flat [param index] in C order. Returns [constant @GDScript.NAN] for an invalid index. Large integers can lose precision when converted to floating point.
+			</description>
+		</method>
+		<method name="shape" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<description>
+				Returns the element count along each axis. For a matrix with two rows and three columns, the result is [code][2, 3][/code].
+			</description>
+		</method>
+		<method name="size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the total size in bytes. An array of 8 float32 elements occupies 32 bytes.
+			</description>
+		</method>
+		<method name="write_byte">
+			<return type="bool" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="value" type="int" />
+			<description>
+				Writes one byte at offset [param index]. Returns [code]false[/code] for a read-only buffer, an invalid offset, or a [param value] outside 0 to 255. Writes are visible to Python.
+			</description>
+		</method>
+	</methods>
+</class>

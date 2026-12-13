@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PythonBridge" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Runs Python code and shares Python objects and numeric buffers with GDScript.
+	</brief_description>
+	<description>
+		Each bridge has its own namespace. All bridges in a process share the CPython interpreter and imported modules.
+		Set [code]PYTHONNET_PYDLL[/code] to the absolute path of a trusted Python DLL before creating the first bridge. Use [code]PYTHONBRIDGE_PATH[/code] for additional module directories separated by semicolons. Restart Godot to switch runtimes.
+		[codeblock]
+		var py := PythonBridge.new()
+		if not py.last_error().is_empty():
+		    push_error(py.last_error())
+		    return
+		var result := py.call_object("sum", [[2, 3, 5]])
+		if result != null:
+		    print(result.as_int()) # 10
+		else:
+		    push_error(py.last_traceback())
+		[/codeblock]
+		[b]Warning:[/b] Python code runs inside Godot. Only evaluate trusted code and pass user input as arguments.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="address" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the current buffer's memory address, or [code]0[/code] if there is no buffer. Keep the [PythonBuffer] returned by [method current_buffer] alive while native code uses the address.
+			</description>
+		</method>
+		<method name="buffer_format" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the current buffer's Python format string, or an empty string if there is no buffer. See [method PythonBuffer.buffer_format].
+			</description>
+		</method>
+		<method name="call_array">
+			<return type="bool" />
+			<param index="0" name="function" type="String" />
+			<param index="1" name="args" type="Array" />
+			<description>
+				Calls [param function] with positional [param args]. Returns [code]true[/code] and replaces the current buffer on success. On failure, the previous buffer stays available. See [method call_buffer] for array requirements.
+			</description>
+		</method>
+		<method name="call_buffer">
+			<return type="PythonBuffer" />
+			<param index="0" name="function" type="String" />
+			<param index="1" name="args" type="Array" />
+			<description>
+				Evaluates [param function] and calls it with positional [param args]. Returns a shared [PythonBuffer] and makes it current, or returns [code]null[/code] on failure. The result must be a one-dimensional, C-contiguous array of native integers, float32, or float64. For multidimensional arrays, use [method call_object] followed by [method PythonObject.as_buffer].
+			</description>
+		</method>
+		<method name="call_object">
+			<return type="PythonObject" />
+			<param index="0" name="function" type="String" />
+			<param index="1" name="args" type="Array" default="[]" />
+			<description>
+				Evaluates [param function] in this bridge's namespace and calls it with positional [param args]. Returns the Python result or [code]null[/code] on failure. For example, [code]py.call_object("len", [[1, 2]])[/code] wraps the integer 2. See [method PythonObject.invoke] for argument conversions.
+			</description>
+		</method>
+		<method name="count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of elements in the current buffer, or [code]0[/code] if there is no buffer. Use [method size] for the byte count.
+			</description>
+		</method>
+		<method name="create_scope">
+			<return type="PythonObject" />
+			<param index="0" name="values" type="Dictionary" default="{}" />
+			<description>
+				Creates a Python [code]types.SimpleNamespace[/code] with attributes from [param values]. Keys must be strings or [StringName]s. Pass the result to Python functions that expect attribute access such as [code]options.scale[/code]. Returns [code]null[/code] on failure.
+			</description>
+		</method>
+		<method name="current_buffer" qualifiers="const">
+			<return type="PythonBuffer" />
+			<description>
+				Returns the last buffer stored by [method share], [method call_buffer], or [method call_array], or [code]null[/code] before the first success. Retain the returned object to keep that buffer alive across later calls.
+			</description>
+		</method>
+		<method name="evaluate">
+			<return type="String" />
+			<param index="0" name="expression" type="String" />
+			<description>
+				Evaluates [param expression] and returns its Python string representation. An empty string can also indicate failure. Check [method last_error] or use [method evaluate_object] to preserve the result type.
+			</description>
+		</method>
+		<method name="evaluate_object">
+			<return type="PythonObject" />
+			<param index="0" name="expression" type="String" />
+			<description>
+				Evaluates [param expression] in the bridge's namespace. Returns a [PythonObject] on success, including for Python [code]None[/code], or [code]null[/code] on failure.
+			</description>
+		</method>
+		<method name="execute">
+			<return type="bool" />
+			<param index="0" name="code" type="String" />
+			<description>
+				Runs Python statements in this bridge's namespace. Variables and functions remain available to later calls. Returns [code]false[/code] on failure. Use [method last_traceback] to inspect the exception.
+			</description>
+		</method>
+		<method name="import_module">
+			<return type="PythonObject" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Imports the Python module named by [param name] and returns it as a [PythonObject], or [code]null[/code] on failure. Use [method PythonObject.get_attr] on the returned module. To bind a name in the bridge's namespace, use [method execute] with an import statement.
+			</description>
+		</method>
+		<method name="last_error" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the most recent error message or an empty string. Check immediately after a failed operation. Calls on objects from this bridge share the same error state.
+			</description>
+		</method>
+		<method name="last_traceback" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the formatted Python traceback when available, otherwise the message from [method last_error]. Read it before another call clears the error.
+			</description>
+		</method>
+		<method name="read_byte" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Reads a byte at zero-based byte offset [param index] in the current buffer. Returns [code]-1[/code] if the buffer or offset is invalid.
+			</description>
+		</method>
+		<method name="read_number" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the element at [param index] as a floating-point number, or [constant @GDScript.NAN] if there is no buffer or the index is out of range.
+			</description>
+		</method>
+		<method name="share">
+			<return type="bool" />
+			<param index="0" name="expression" type="String" />
+			<description>
+				Evaluates [param expression] and shares the resulting Python [code]bytearray[/code] without copying it. Returns [code]true[/code] on success. Python prevents resizing while a buffer reference exists.
+			</description>
+		</method>
+		<method name="size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the size of the current buffer in bytes, or [code]0[/code] if there is no buffer.
+			</description>
+		</method>
+		<method name="with_gil">
+			<return type="Variant" />
+			<param index="0" name="callback" type="Callable" />
+			<description>
+				Runs [param callback] synchronously with no arguments and returns its result. The callback holds the bridge lock and starts with the Python global interpreter lock (GIL). Nested calls on the same thread reuse the scope. Avoid waiting for other jobs or using [code]await[/code] inside the callback. A busy nested bridge or invalid callback returns [code]null[/code].
+			</description>
+		</method>
+		<method name="write_byte">
+			<return type="bool" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="value" type="int" />
+			<description>
+				Writes [param value] at byte offset [param index] in the current buffer. Returns [code]false[/code] if the buffer is missing or read-only, the offset is invalid, or the value is outside 0 to 255.
+			</description>
+		</method>
+	</methods>
+</class>
