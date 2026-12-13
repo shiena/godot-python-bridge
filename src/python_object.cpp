@@ -76,6 +76,9 @@ Variant PythonObject::convert(PyObject *obj, int depth) const {
 }
 
 void PythonObject::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("_iter_init", "state"), &PythonObject::iter_init);
+    ClassDB::bind_method(D_METHOD("_iter_next", "state"), &PythonObject::iter_next);
+    ClassDB::bind_method(D_METHOD("_iter_get", "state"), &PythonObject::iter_get);
     ClassDB::bind_method(D_METHOD("to_variant"), &PythonObject::to_variant);
     ClassDB::bind_method(D_METHOD("as_dictionary"), &PythonObject::as_dictionary);
     ClassDB::bind_method(D_METHOD("is_callable"), &PythonObject::is_callable);
@@ -332,4 +335,34 @@ bool PythonObject::is_instance(const Ref<PythonObject> &type) const {
     return access<bool>([&] {
         return type.is_valid() && py::PyObject_IsInstance(value, type->value) == 1;
     });
+}
+
+// Godot supplies a separate state slot for each loop, including nested loops.
+bool PythonObject::iter_init(Array state) const {
+    if (state.size() != 1) return false;
+    return access<bool>([&] {
+        Ref<PythonObject> iterator = bridge->wrap(py::PyObject_GetIter(value));
+        if (iterator.is_null()) return false;
+        state[0] = Array::make(iterator, Variant());
+        return iter_next(state);
+    });
+}
+
+bool PythonObject::iter_next(Array state) const {
+    if (state.size() != 1 || state[0].get_type() != Variant::ARRAY) return false;
+    Array cursor = state[0];
+    if (cursor.size() != 2) return false;
+    Ref<PythonObject> iterator = cursor[0];
+    if (iterator.is_null() || iterator->bridge != bridge) return false;
+    return access<bool>([&] {
+        PyObject *item = py::PyIter_Next(iterator->value);
+        if (!item) return false;
+        cursor[1] = bridge->wrap(item);
+        return true;
+    });
+}
+
+Ref<PythonObject> PythonObject::iter_get(Array state) const {
+    if (state.size() != 2) return {};
+    return state[1];
 }

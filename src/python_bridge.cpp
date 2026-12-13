@@ -1,5 +1,6 @@
 #include "python_bridge.hpp"
 #include "gil.hpp"
+#include "packed_view.hpp"
 #include "python_object.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
@@ -110,6 +111,31 @@ PyObject *PythonBridge::argument(const Variant &v, int depth) {
             py::PyErr_SetString(*py::PyExc_TypeError, "Expected a PythonObject or PythonBuffer");
             return nullptr;
         }
+        case Variant::VECTOR2: {
+            Vector2 a = v;
+            return py::Py_BuildValue("(dd)", a.x, a.y);
+        }
+        case Variant::VECTOR3: {
+            Vector3 a = v;
+            return py::Py_BuildValue("(ddd)", a.x, a.y, a.z);
+        }
+        case Variant::VECTOR4: {
+            Vector4 a = v;
+            return py::Py_BuildValue("(dddd)", a.x, a.y, a.z, a.w);
+        }
+        case Variant::QUATERNION: {
+            Quaternion a = v;
+            return py::Py_BuildValue("(dddd)", a.x, a.y, a.z, a.w);
+        }
+        case Variant::COLOR: {
+            Color a = v;
+            return py::Py_BuildValue("(dddd)", a.r, a.g, a.b, a.a);
+        }
+        case Variant::PACKED_BYTE_ARRAY:
+        case Variant::PACKED_FLOAT32_ARRAY:
+        case Variant::PACKED_FLOAT64_ARRAY:
+        case Variant::PACKED_VECTOR3_ARRAY:
+            return py::packed_view(v);
         case Variant::BOOL: return py::PyBool_FromLong(bool(v));
         case Variant::INT: return py::PyLong_FromLongLong(int64_t(v));
         case Variant::FLOAT: return py::PyFloat_FromDouble(double(v));
@@ -297,6 +323,7 @@ bool PythonBridge::remove_var(String name) {
 }
 
 void PythonBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("with_context", "manager", "callback"), &PythonBridge::with_context);
     ClassDB::bind_method(D_METHOD("last_exception"), &PythonBridge::last_exception);
     ClassDB::bind_method(D_METHOD("set_var", "name", "value"), &PythonBridge::set_var);
     ClassDB::bind_method(D_METHOD("get_var", "name"), &PythonBridge::get_var);
@@ -455,4 +482,32 @@ int64_t PythonBridge::read_byte(int64_t index) const {
 bool PythonBridge::write_byte(int64_t index, int64_t value) {
     auto buffer = current_buffer();
     return buffer.is_valid() ? buffer->write_byte(index, value) : false;
+}
+
+Variant PythonBridge::with_context(const Ref<PythonObject> &manager, Callable callback) {
+    auto guard = enter();
+    if (!guard || !scope) return {};
+    clear_error();
+    if (manager.is_null() || manager->bridge.ptr() != this || !callback.is_valid()) {
+        error = "Expected a context manager from this bridge and a valid callback";
+        return {};
+    }
+    Gil lock;
+    py::Owned exit_fn(py::PyObject_GetAttrString(manager->value, "__exit__"));
+    py::Owned enter_fn(exit_fn ? py::PyObject_GetAttrString(manager->value, "__enter__") : nullptr);
+    if (!enter_fn) {
+        fail();
+        return {};
+    }
+    auto resource = wrap(py::PyObject_CallObject(enter_fn.get(), nullptr));
+    if (resource.is_null()) return {};
+    Variant result = callback.call(resource);
+    // GDScript callbacks return normally; bridge failures are reported separately.
+    py::Owned none(py::Py_BuildValue(""));
+    py::Owned exit_result(py::PyObject_CallFunctionObjArgs(exit_fn.get(), none.get(), none.get(), none.get(), nullptr));
+    if (!exit_result) {
+        fail();
+        return {};
+    }
+    return result;
 }

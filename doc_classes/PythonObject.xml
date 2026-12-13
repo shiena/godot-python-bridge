@@ -5,6 +5,8 @@
 	</brief_description>
 	<description>
 		Obtain an object from [PythonBridge] or another [PythonObject]. The object keeps its originating bridge alive. A Python [code]None[/code] result is a valid object. A failed lookup or call returns Godot [code]null[/code].
+		Use [code]for item in obj:[/code] to iterate over Python values as [PythonObject] instances without converting the entire sequence. A generator is consumed once.
+		When passed to Python, Vector2, Vector3, Vector4, Color and Quaternion become tuples. PackedByteArray, PackedFloat32Array, PackedFloat64Array and PackedVector3Array become read-only memory views. Vector data is flattened in XYZ order. Later Godot writes use copy-on-write.
 		[codeblock]
 		var py := PythonBridge.new()
 		var math_module := py.import_module("math")

@@ -17,6 +17,9 @@ protected:
 
 public:
     ~PythonObject();
+    bool iter_init(godot::Array state) const;
+    bool iter_next(godot::Array state) const;
+    godot::Ref<PythonObject> iter_get(godot::Array state) const;
     godot::Variant to_variant() const;
     godot::Dictionary as_dictionary() const;
     bool is_callable() const;

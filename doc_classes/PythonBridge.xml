@@ -182,6 +182,14 @@
 				Returns the size of the current buffer in bytes, or [code]0[/code] if there is no buffer.
 			</description>
 		</method>
+		<method name="with_context">
+			<return type="Variant" />
+			<param index="0" name="manager" type="PythonObject" />
+			<param index="1" name="callback" type="Callable" />
+			<description>
+				Calls the synchronous [param callback] with the result of the Python context manager's __enter__ method. Calls __exit__(None, None, None) after the callback. Python errors in nested bridge operations use [method last_error], not Python exception propagation. Avoid await inside the callback.
+			</description>
+		</method>
 		<method name="with_gil">
 			<return type="Variant" />
 			<param index="0" name="callback" type="Callable" />

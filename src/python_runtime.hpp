@@ -80,6 +80,12 @@
     X(PyCallable_Check) \
     X(PyObject_IsInstance) \
     X(PyObject_GetIter) \
+    X(PyIter_Next) \
+    X(PyType_FromSpec) \
+    X(PyType_GenericAlloc) \
+    X(PyObject_Free) \
+    X(PyBuffer_FillInfo) \
+    X(PyMemoryView_FromObject) \
     X(Py_IncRef)
 
 namespace py {

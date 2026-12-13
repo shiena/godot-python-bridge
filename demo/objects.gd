@@ -79,6 +79,36 @@ def log_message(fail):
 	assert(py.evaluate_object("object()").to_variant() is PythonObject)
 	assert(py.execute("cycle = []; cycle.append(cycle)"))
 	assert(py.get_var("cycle").to_variant() == null and "depth" in py.last_error())
+	var total := 0
+	for item in py.evaluate_object("(i * i for i in range(4))"):
+		total += item.as_int()
+	assert(total == 14, py.last_error())
+	var options := py.evaluate_object("[1, 2]")
+	var pairs := 0
+	for x in options:
+		for y in options:
+			pairs += x.as_int() * y.as_int()
+	assert(pairs == 9)
+	var stream := py.import_module("io").invoke_method("StringIO", ["text"])
+	var text: String = py.with_context(stream, func(f): return f.invoke_method("read").as_string())
+	assert(text == "text" and stream.get_attr("closed").as_bool())
+	assert(py.set_var("vec", Vector3(1, 2, 3)))
+	assert(py.get_var("vec").as_array() == [1.0, 2.0, 3.0])
+	var packed := PackedFloat32Array([2, 4, 6])
+	var view := py.call_object("lambda x: x", [packed])
+	assert(view != null, py.last_error())
+	assert(view.get_attr("readonly").as_bool())
+	assert(view.as_buffer().address() == py.call_buffer("lambda x: x", [packed]).address())
+	packed[0] = 42
+	assert(view.as_buffer().read_number(0) == 2)
+	assert(not view.set_item(1, 5.0))
+	assert(py.call_buffer("lambda x: x", [PackedFloat64Array([1.25])]).read_number(0) == 1.25)
+	assert(py.call_buffer("lambda x: x", [PackedVector3Array([Vector3.ONE])]).count() == 3)
+	assert(py.call_buffer("lambda x: x", [PackedByteArray([7])]).read_byte(0) == 7)
+	assert(py.call_buffer("lambda x: x", [PackedFloat32Array()]).size() == 0)
+	view = null
+	options = null
+	stream = null
 	items = null
 	var worker := Thread.new()
 	var sqrt := math_module.get_attr("sqrt")

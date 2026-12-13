@@ -43,6 +43,7 @@ public:
     bool has_var(godot::String name);
     bool remove_var(godot::String name);
     ~PythonBridge();
+    godot::Variant with_context(const godot::Ref<PythonObject> &manager, godot::Callable callback);
     godot::Variant with_gil(godot::Callable callback);
     godot::String last_error() const;
     godot::String last_traceback() const;
