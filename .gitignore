@@ -2,3 +2,8 @@ demo/.godot/
 demo/addons/python_bridge/bin/
 .venv/
 demo/.godothub/
+.sconsign.dblite
+src/*.o
+src/*.obj
+/bin/
+/custom.py

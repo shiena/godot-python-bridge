@@ -6,24 +6,27 @@ PythonBridgeはWindows x64向けのGDExtensionです。GDScriptからPythonを�
 
 ## ビルドとテスト
 
-CPython 3.12 x64、`uv`、MinGW-w64、SCons、[godot-cpp 10系](https://github.com/godotengine/godot-cpp)のソースを用意します。PowerShellで`godot-python-bridge`に移動し、以下のコマンドを実行します。`C:/dev/godot-cpp`はソースのパスに置き換えてください。
+Windows x64版のCPython（開発用ヘッダーとライブラリを含む）、`uv`、MinGW-w64、SConsを用意します。PowerShellでリポジトリのルートに移動してください。
 
 Scoop版GodotHub（GOLEM）のCLIを使います。標準版を導入済みの場合は`godothub install`を省略できます。`godothub versions`の出力からコンソール版のパスを取得します。
 
-`build.ps1`は`api_version=4.3`と`target=template_release`を指定してgodot-cppをビルドし、拡張ライブラリをリンクします。[build_profile.json](build_profile.json)で生成するバインディングを絞り込むため、godot-cppはこのプロジェクト専用にクローンしてください。godot-cppの`863fffd`でビルドした同一のDLLが、Godot 4.3 stable、4.8 stable、4.9.dev（`f2547cfee`）でテストに合格しました。
+`scons`はサブモジュールのgodot-cpp 10.0.0-stableとアドオンをまとめてビルドします。既定値は`api_version=4.3`、`target=template_release`です。`bin/windows`に生成したDLLとCPythonのDLLを`demo/addons/python_bridge/bin`に配置します。
+
+対象のCPythonは`python=`で指定します。省略時はPATH上の`python`を使います。仮想環境を指定すると、そのベース環境のヘッダー、ライブラリ、DLLを使います。例えば3.12では`python312.lib`にリンクし、実行時に`python312.dll`を読み込みます。3.13に切り替えるには再ビルドし、`PYTHONHOME`とNumPyの環境も合わせてください。CPython 3.12と3.13でGodot 4.3 stableと4.8 stableのテストを実施しました。
 
 ```powershell
+git submodule update --init --recursive
 godothub install 4.3-stable
 $editor = godothub --no-color versions | ForEach-Object {
     if ($_ -match '^\s*4\.3-stable\s+(.+\.exe)$') { $Matches[1] }
 }
 if (!$editor) { throw "Godot 4.3 stable not found" }
 $godot = $editor -replace '\.exe$', '_console.exe'
-uv venv --python (python -c "import sys; print(sys.executable)") .venv
+uv venv --python 3.12 .venv
 uv pip install --python .venv/Scripts/python.exe numpy==2.5.5
 $env:PYTHONPATH = (Resolve-Path .venv/Lib/site-packages).Path
-./build.ps1 -GodotCpp C:/dev/godot-cpp
-$env:PYTHONHOME = python -c "import sys; print(sys.base_prefix)"
+scons python=.venv/Scripts/python.exe
+$env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_prefix)"
 & $godot --headless --path demo --import
 & $godot --headless --path demo --script test.gd
 & $godot --headless --path demo --script threads.gd

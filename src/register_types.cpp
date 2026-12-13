@@ -1,0 +1,22 @@
+#include "python_bridge.hpp"
+#include "python_buffer.hpp"
+
+#include <godot_cpp/godot.hpp>
+
+using namespace godot;
+
+void initialize_bridge(ModuleInitializationLevel level) {
+    if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+        GDREGISTER_CLASS(PythonBuffer);
+        GDREGISTER_CLASS(PythonBridge);
+    }
+}
+
+extern "C" GDExtensionBool GDE_EXPORT python_bridge_init(
+    GDExtensionInterfaceGetProcAddress get_proc, GDExtensionClassLibraryPtr library,
+    GDExtensionInitialization *init) {
+    GDExtensionBinding::InitObject binding(get_proc, library, init);
+    binding.register_initializer(initialize_bridge);
+    binding.set_minimum_library_initialization_level(MODULE_INITIALIZATION_LEVEL_SCENE);
+    return binding.init();
+}

@@ -6,24 +6,27 @@ PythonBridge is a Windows x64 GDExtension that lets you call Python from GDScrip
 
 ## Build and test
 
-Use CPython 3.12 x64, `uv`, MinGW-w64, SCons, and a [godot-cpp 10.x](https://github.com/godotengine/godot-cpp) source checkout. Run the commands below in PowerShell from `godot-python-bridge`. Replace `C:/dev/godot-cpp` with the checkout path.
+Install Windows x64 CPython with development headers and libraries, `uv`, MinGW-w64, and SCons. Run the commands below in PowerShell from the repository root.
 
 Use the Scoop-installed GodotHub (GOLEM) CLI. Skip `godothub install` if the standard build is already installed. The commands below locate the console executable using `godothub versions`.
 
-`build.ps1` builds godot-cpp with `api_version=4.3` and `target=template_release`, then links the extension. Use a dedicated checkout because [build_profile.json](build_profile.json) limits the generated bindings. The same DLL built with godot-cpp `863fffd` passed the tests on Godot 4.3 stable, 4.8 stable, and 4.9.dev (`f2547cfee`).
+`scons` builds the godot-cpp 10.0.0-stable submodule and the extension with `api_version=4.3` and `target=template_release` by default. It installs the extension from `bin/windows` and the CPython DLL into `demo/addons/python_bridge/bin`.
+
+Select the target CPython executable with `python=`. The default is `python` on PATH. A virtual environment uses its base installation for headers, libraries, and the DLL. For example, Python 3.12 links against `python312.lib` and loads `python312.dll`. Switching to 3.13 requires rebuilding and matching both `PYTHONHOME` and the NumPy environment. We tested CPython 3.12 and 3.13 with Godot 4.3 stable and 4.8 stable.
 
 ```powershell
+git submodule update --init --recursive
 godothub install 4.3-stable
 $editor = godothub --no-color versions | ForEach-Object {
     if ($_ -match '^\s*4\.3-stable\s+(.+\.exe)$') { $Matches[1] }
 }
 if (!$editor) { throw "Godot 4.3 stable not found" }
 $godot = $editor -replace '\.exe$', '_console.exe'
-uv venv --python (python -c "import sys; print(sys.executable)") .venv
+uv venv --python 3.12 .venv
 uv pip install --python .venv/Scripts/python.exe numpy==2.5.5
 $env:PYTHONPATH = (Resolve-Path .venv/Lib/site-packages).Path
-./build.ps1 -GodotCpp C:/dev/godot-cpp
-$env:PYTHONHOME = python -c "import sys; print(sys.base_prefix)"
+scons python=.venv/Scripts/python.exe
+$env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_prefix)"
 & $godot --headless --path demo --import
 & $godot --headless --path demo --script test.gd
 & $godot --headless --path demo --script threads.gd
