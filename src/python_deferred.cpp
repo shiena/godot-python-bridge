@@ -9,6 +9,7 @@
 using namespace godot;
 
 namespace {
+thread_local bool forwarding_log = false;
 using QueueOwner = std::shared_ptr<Ref<PythonDeferred>>;
 constexpr const char *capsule_name = "python_bridge.deferred";
 void release_queue(PyObject *capsule) {
@@ -45,6 +46,7 @@ PyObject *PythonDeferred::enqueue(PyObject *self, PyObject *args) {
         py::PyErr_SetString(*py::PyExc_ReferenceError, "The originating PythonBridge has been released");
         return nullptr;
     }
+    if (q->log_generation && forwarding_log) return py::PyBool_FromLong(0);
     // A copy can execute Python and release the GIL. Check capacity afterwards.
     py::Owned copy(q->copy_args ? py::PyImport_ImportModule("copy") : nullptr);
     py::Owned deep(copy ? py::PyObject_GetAttrString(copy.get(), "deepcopy") : nullptr);
@@ -84,7 +86,8 @@ void PythonDeferred::drain(Ref<PythonDeferred> queue) {
         {
             Gil gil;
             py::Owned release(args);
-            if (bridge.is_null() || !queue->target.is_valid()) {
+            if (bridge.is_null() || (queue->log_generation
+                    ? queue->log_generation != bridge->log_generation : !queue->target.is_valid())) {
                 ++queue->stats->undeliverable_notifications;
                 continue;
             }
@@ -97,7 +100,15 @@ void PythonDeferred::drain(Ref<PythonDeferred> queue) {
                 continue;
             }
         }
-        queue->target.callv(params);
+        if (queue->log_generation) {
+            Array fields = params;
+            if (fields.size() != 3) continue;
+            forwarding_log = true;
+            bridge->emit_signal("log_received", fields[0], fields[1], fields[2]);
+            forwarding_log = false;
+        } else {
+            queue->target.callv(params);
+        }
     }
 }
 

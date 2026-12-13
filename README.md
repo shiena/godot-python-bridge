@@ -254,6 +254,23 @@ py.set_var("on_frame", post)
 
 The final argument enables Python's `copy.deepcopy` for reusable arrays. With the default `false`, keep the original data unchanged until delivery. Pass positional arguments only. Each callback has its own queue (default capacity 64). `QUEUE_ALL` raises Python's `BufferError` when full. `QUEUE_KEEP_LATEST` keeps one pending event. `QUEUE_DROP_OLDEST` replaces the oldest event when full. `QUEUE_DROP_NEWEST` returns `False` to reject a new event when full. See [notification tests](demo/deferred.gd).
 
+### Receive Python logs
+
+Enable logging on the main thread. Python loggers are shared by all bridges. The handler respects the Python logger’s level and filters by its own threshold. At capacity it discards the oldest pending record. Call `py.disable_logging()` to detach it. Avoid synchronous calls on a busy bridge from the signal listener.
+
+```gdscript
+py.log_received.connect(func(level, logger, message):
+    print(level, " ", logger, " ", message)
+)
+py.enable_logging("processing", PythonBridge.LOG_INFO, 256)
+py.execute("""
+import logging
+log = logging.getLogger("processing")
+log.setLevel(logging.INFO)
+log.info("Processed %d frames", 10)
+""")
+```
+
 ### Await a Python job
 
 Call `call_async()` on the main thread. Jobs on one bridge run in submission order. A synchronous call on the same bridge may block the UI until the current job finishes.

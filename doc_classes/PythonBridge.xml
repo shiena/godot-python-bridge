@@ -126,10 +126,25 @@
 				Creates a Python function that queues positional arguments from any Python thread for [param callback] on the Godot main thread. Keep the bridge alive. Each function has its own bounded queue. With [param copy_args], Python uses copy.deepcopy before returning to the producer. Otherwise keep submitted objects unchanged until delivery. Returns null for invalid parameters. The Python function returns true when accepted.
 			</description>
 		</method>
+		<method name="disable_logging">
+			<return type="bool" />
+			<description>
+				Removes this bridge's handler and invalidates queued messages on the main thread. Other handlers are unchanged.
+			</description>
+		</method>
 		<method name="dropped_job_count" qualifiers="const">
 			<return type="int" />
 			<description>
 				Returns the cumulative number of jobs rejected or replaced by the queue policy.
+			</description>
+		</method>
+		<method name="enable_logging">
+			<return type="bool" />
+			<param index="0" name="logger" type="String" default="&quot;&quot;" />
+			<param index="1" name="level" type="int" default="10" />
+			<param index="2" name="capacity" type="int" default="256" />
+			<description>
+				Attaches one Python logging handler on the main thread. The empty name selects the root logger. The handler filters levels without changing the logger's own threshold. Multiple bridges may receive records from the same interpreter. Overflow drops the oldest record.
 			</description>
 		</method>
 		<method name="evaluate">
@@ -340,7 +355,32 @@
 			Maximum waiting jobs, excluding the dispatched job. Zero allows unlimited waiting jobs. Set on the main thread before queueing.
 		</member>
 	</members>
+	<signals>
+		<signal name="log_received">
+			<param index="0" name="level" type="int" />
+			<param index="1" name="logger" type="String" />
+			<param index="2" name="message" type="String" />
+			<description>
+				Emitted on the main thread for each accepted log record. The message includes formatted arguments and exception details. Logs emitted synchronously by a listener on the same thread are suppressed to prevent feedback.
+			</description>
+		</signal>
+	</signals>
 	<constants>
+		<constant name="LOG_DEBUG" value="10" enum="LogLevel">
+			Python DEBUG level (10).
+		</constant>
+		<constant name="LOG_INFO" value="20" enum="LogLevel">
+			Python INFO level (20).
+		</constant>
+		<constant name="LOG_WARNING" value="30" enum="LogLevel">
+			Python WARNING level (30).
+		</constant>
+		<constant name="LOG_ERROR" value="40" enum="LogLevel">
+			Python ERROR level (40).
+		</constant>
+		<constant name="LOG_CRITICAL" value="50" enum="LogLevel">
+			Python CRITICAL level (50).
+		</constant>
 		<constant name="QUEUE_ALL" value="0" enum="QueuePolicy">
 			Preserves order and raises Python BufferError if capacity is exhausted.
 		</constant>

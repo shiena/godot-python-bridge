@@ -8,6 +8,7 @@ class PythonDeferred : public godot::RefCounted {
     GDCLASS(PythonDeferred, godot::RefCounted)
     friend class PythonBridge;
     std::shared_ptr<BridgeStats> stats;
+    int64_t log_generation = 0;
     uint64_t bridge_id = 0;
     godot::Callable target;
     PythonBridge::QueuePolicy policy = PythonBridge::QUEUE_ALL;

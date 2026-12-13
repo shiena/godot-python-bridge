@@ -26,6 +26,9 @@ class PythonBridge : public godot::RefCounted {
     std::shared_ptr<BridgeStats> stats = std::make_shared<BridgeStats>();
     bool initialized = false;
     bool replace_scope();
+    PyObject *detach_logging = nullptr;
+    int64_t log_generation = 0;
+    bool remove_handler();
     PyObject *scope = nullptr;
     mutable std::recursive_mutex session;
     godot::Ref<PythonBuffer> current;
@@ -65,6 +68,9 @@ public:
             int64_t capacity, bool copy_args);
     godot::Ref<PythonJob> call_async(godot::String function, godot::Array args,
             godot::Dictionary kwargs, bool with_context);
+    enum LogLevel { LOG_DEBUG = 10, LOG_INFO = 20, LOG_WARNING = 30, LOG_ERROR = 40, LOG_CRITICAL = 50 };
+    bool enable_logging(godot::String logger, int64_t level, int64_t capacity);
+    bool disable_logging();
     PythonBridge();
     godot::Dictionary memory_stats() const;
     bool clear_buffer();
@@ -110,3 +116,4 @@ public:
 };
 
 VARIANT_ENUM_CAST(PythonBridge::QueuePolicy)
+VARIANT_ENUM_CAST(PythonBridge::LogLevel)

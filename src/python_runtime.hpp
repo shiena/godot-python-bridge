@@ -94,6 +94,7 @@
     X(PyMemoryView_GetContiguous) \
     X(PyExc_BufferError) \
     X(PyGC_Collect) \
+    X(PyDict_GetItemString) \
     X(Py_IncRef)
 
 namespace py {

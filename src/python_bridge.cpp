@@ -350,6 +350,16 @@ void PythonBridge::_bind_methods() {
             "set_max_pending_jobs", "get_max_pending_jobs");
     ADD_PROPERTY(PropertyInfo(Variant::INT, "job_queue_policy", PROPERTY_HINT_ENUM, "All,Keep Latest,Drop Oldest,Drop Newest"),
             "set_job_queue_policy", "get_job_queue_policy");
+    BIND_ENUM_CONSTANT(LOG_DEBUG);
+    BIND_ENUM_CONSTANT(LOG_INFO);
+    BIND_ENUM_CONSTANT(LOG_WARNING);
+    BIND_ENUM_CONSTANT(LOG_ERROR);
+    BIND_ENUM_CONSTANT(LOG_CRITICAL);
+    ClassDB::bind_method(D_METHOD("enable_logging", "logger", "level", "capacity"), &PythonBridge::enable_logging,
+            DEFVAL(String()), DEFVAL(LOG_DEBUG), DEFVAL(256));
+    ClassDB::bind_method(D_METHOD("disable_logging"), &PythonBridge::disable_logging);
+    ADD_SIGNAL(MethodInfo("log_received", PropertyInfo(Variant::INT, "level"),
+            PropertyInfo(Variant::STRING, "logger"), PropertyInfo(Variant::STRING, "message")));
     BIND_ENUM_CONSTANT(QUEUE_ALL);
     BIND_ENUM_CONSTANT(QUEUE_KEEP_LATEST);
     BIND_ENUM_CONSTANT(QUEUE_DROP_OLDEST);
@@ -447,6 +457,7 @@ Dictionary PythonBridge::memory_stats() const {
 PythonBridge::~PythonBridge() {
     if (!scope) return;
     Gil lock;
+    if (!remove_handler()) py::PyErr_Clear();
     // Python functions can keep the entire globals dictionary alive in a cycle.
     for (auto &slot : notifications) {
         if (auto owner = slot.lock()) owner->unref();

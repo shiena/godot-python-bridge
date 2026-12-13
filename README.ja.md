@@ -256,6 +256,23 @@ py.set_var("on_frame", post)
 
 通知先ごとにキューを作成します。既定の上限は64件です。`QUEUE_ALL`は上限でPythonの`BufferError`を発生させます。`QUEUE_KEEP_LATEST`は最新の1件だけを保持します。上限に達すると、`QUEUE_DROP_OLDEST`は最古の通知を捨て、`QUEUE_DROP_NEWEST`は新しい通知を拒否して`False`を返します。[通知のテスト](demo/deferred.gd)も参照してください。
 
+### Pythonのログを受け取る
+
+メインスレッドでログの受信を有効にします。Pythonのロガーは全ブリッジで共有します。ロガーの出力レベルを通過したレコードを、ハンドラーのしきい値で絞り込みます。上限を超えると最古の通知を破棄します。解除には`py.disable_logging()`を使います。シグナルの受信中は、処理中のブリッジを同期呼び出ししないでください。
+
+```gdscript
+py.log_received.connect(func(level, logger, message):
+    print(level, " ", logger, " ", message)
+)
+py.enable_logging("processing", PythonBridge.LOG_INFO, 256)
+py.execute("""
+import logging
+log = logging.getLogger("processing")
+log.setLevel(logging.INFO)
+log.info("Processed %d frames", 10)
+""")
+```
+
 ### Pythonジョブの完了を待つ
 
 メインスレッドで`call_async()`を呼び出します。同じブリッジのジョブは登録順に実行します。実行中に同じブリッジを同期呼び出しすると、処理が終わるまで画面の更新が止まる場合があります。

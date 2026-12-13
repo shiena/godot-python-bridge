@@ -61,7 +61,7 @@ try {
             $editor = $GodotEditors[$godot]
             if (!$editor -or !(Test-Path -LiteralPath $editor)) { throw "Missing Godot $godot stable console executable" }
             Write-Host "Godot $godot / CPython $version"
-            foreach ($script in "test.gd", "objects.gd", "interop.gd", "deferred.gd", "jobs.gd", "threads.gd", "bench.gd") {
+            foreach ($script in "test.gd", "objects.gd", "interop.gd", "deferred.gd", "logging_test.gd", "jobs.gd", "threads.gd", "bench.gd") {
                 if ((Get-FileHash "$bin/python_bridge.dll").Hash -ne $hash) { throw "Bridge DLL changed" }
                 $output = & $editor --headless --path $project --script $script 2>&1 | Out-String -Stream
                 $output | Write-Output
