@@ -1,0 +1,116 @@
+name: PythonBridge manual load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Minimum runtime (0–600 seconds; use dedicated hosts for 8 h/24 h)
+        default: '30'
+        type: string
+      iterations:
+        description: Minimum scalar calls
+        default: '100000'
+        type: string
+      array_size:
+        description: Number of int32 elements (max 1,048,576)
+        default: '4096'
+        type: string
+      seed:
+        description: Deterministic Godot RNG seed
+        default: '6420'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: x86_64
+            asset: Godot_v4.8-stable_win64.exe.zip
+            exe: Godot_v4.8-stable_win64.exe
+            sum: a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001
+          - runner: ubuntu-22.04
+            arch: x86_64
+            asset: Godot_v4.8-stable_linux.x86_64.zip
+            exe: Godot_v4.8-stable_linux.x86_64
+            sum: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+            asset: Godot_v4.8-stable_linux.arm64.zip
+            exe: Godot_v4.8-stable_linux.arm64
+            sum: c137be7214ece88592209cb92d9b6e23c841941a2ddd919469232cff6acd284d9122cdec958bc791277da62b0520d828c370894601cbffc087054bcfa90a289c
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}
+      - name: Check storage and build native release extension
+        shell: bash
+        run: |
+          python -B - <<'PY'
+          import os
+          import shutil
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "tests/soak")
+          from run import GIB, minimum_free_gib
+
+          roots = [Path.cwd(), Path(os.environ["RUNNER_TEMP"])]
+          if os.name == "nt":
+              roots.append(Path(os.environ["SystemDrive"] + "/"))
+          # Reserve one additional GiB for the build and the editor download.
+          floor = (minimum_free_gib() + 1) * GIB
+          for root in roots:
+              free = shutil.disk_usage(root).free
+              print(f"{root}: {free / GIB:.2f} GiB free")
+              if free < floor:
+                  sys.exit(f"Need {floor // GIB} GiB free on {root}")
+          PY
+          python -m pip install --no-cache-dir scons numpy==2.3.5
+          scons -j4 target=template_release api_version=4.3
+      - name: Verify and extract Godot
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          CHECKSUM: ${{ matrix.sum }}
+          EDITOR: ${{ matrix.exe }}
+        run: |
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$ASSET" -o godot.zip
+          python -c 'import hashlib, os, zipfile; data=open("godot.zip", "rb").read(); fn=hashlib.sha512 if len(os.environ["CHECKSUM"])==128 else hashlib.sha256; raise SystemExit(0 if fn(data).hexdigest()==os.environ["CHECKSUM"] else "Godot checksum mismatch")'
+          python -m zipfile -e godot.zip godot-bin
+          chmod +x "godot-bin/$EDITOR"
+      - name: Staged headless load
+        shell: bash
+        env:
+          EDITOR: ${{ matrix.exe }}
+          SECONDS_INPUT: ${{ inputs.seconds }}
+          ITERATIONS: ${{ inputs.iterations }}
+          ARRAY_SIZE: ${{ inputs.array_size }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          python -c 'import os, sys; sys.exit(0 if 0 <= int(os.environ["SECONDS_INPUT"]) <= 600 else "Manual hosted runs are limited to 600 seconds")'
+          python tests/soak/prepare.py phase64-stage
+          python tests/soak/run.py --godot "godot-bin/$EDITOR" --python "$(python -c 'import sys;print(sys.executable)')" --project phase64-stage --out phase64-result --seconds "$SECONDS_INPUT" --iterations "$ITERATIONS" --size "$ARRAY_SIZE" --seed "$SEED"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: python-bridge-load-${{ matrix.runner }}
+          path: |
+            phase64-result/run.json
+            phase64-result/summary.json
+            phase64-result/metrics.jsonl*
+            phase64-result/godot.log*
+          if-no-files-found: ignore
+          retention-days: 3
