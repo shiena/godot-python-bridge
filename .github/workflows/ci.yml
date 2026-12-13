@@ -4,6 +4,13 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        default: ''
+
+env:
+  PYTHON_BRIDGE_RELEASE_TAG: ${{ inputs.release_tag }}
 
 permissions:
   contents: read

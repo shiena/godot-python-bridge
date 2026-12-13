@@ -49,6 +49,8 @@ jobs:
   verify:
     needs: prepare
     uses: ./.github/workflows/ci.yml
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
 
   publish:
     needs: [prepare, verify]

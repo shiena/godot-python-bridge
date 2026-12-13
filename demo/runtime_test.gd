@@ -7,6 +7,7 @@ func _initialize():
 	OS.set_environment("PYTHONNET_PYDLL", args[0] + ".missing")
 	var invalid := PythonBridge.new()
 	assert(not invalid.execute("pass") and not invalid.last_error().is_empty())
+	assert(not invalid.runtime_info().initialized and not invalid.last_error().is_empty())
 	print("PASS invalid runtime path")
 
 	OS.set_environment("PYTHONNET_PYDLL", args[0])

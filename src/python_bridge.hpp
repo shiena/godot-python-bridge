@@ -39,6 +39,16 @@ protected:
 
 public:
     PythonBridge();
+    bool is_initialized() const { return scope != nullptr; }
+    godot::String python_version() const;
+    godot::String python_home() const;
+    godot::String python_library() const;
+    godot::Array sys_path() const;
+    godot::String platform() const;
+    godot::String architecture() const;
+    godot::Dictionary runtime_info() const;
+    bool has_module(godot::String name);
+    godot::String module_version(godot::String name);
     godot::Ref<PythonException> last_exception() const;
     bool set_var(godot::String name, godot::Variant value);
     godot::Ref<PythonObject> get_var(godot::String name);

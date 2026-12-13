@@ -15,6 +15,7 @@ namespace py {
 namespace {
 namespace fs = std::filesystem;
 using godot::String;
+fs::path loaded_path;
 
 #ifdef _WIN32
 std::wstring environment(const wchar_t *name) {
@@ -156,8 +157,17 @@ String load_runtime() {
     if (existing) PyGILState_Release(state);
     else PyEval_SaveThread();
     if (!ok) return "Could not configure PYTHONBRIDGE_PATH";
+    loaded_path = dll;
     return {};
 }
+}
+
+godot::String library_path() {
+#ifdef _WIN32
+    return String(loaded_path.c_str());
+#else
+    return String::utf8(loaded_path.c_str());
+#endif
 }
 
 godot::String initialize() {

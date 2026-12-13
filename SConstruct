@@ -1,4 +1,6 @@
+import configparser
 import os
+import re
 import platform
 import sys
 from pathlib import Path
@@ -56,6 +58,12 @@ env = local_env.Clone()
 env = SConscript("godot-cpp/SConstruct", {"env": env, "customs": customs})
 env.Append(CPPDEFINES=[("Py_LIMITED_API", "0x030B0000")],
            CPPPATH=["src/", str(root)])
+metadata = configparser.ConfigParser()
+metadata.read("demo/addons/python_bridge/plugin.cfg", encoding="utf-8")
+version = os.getenv("PYTHON_BRIDGE_RELEASE_TAG", "").lstrip("v") or metadata["plugin"]["version"].strip('"')
+if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    Exit("Invalid PythonBridge version")
+env.Append(CPPDEFINES=[("PYTHON_BRIDGE_VERSION", version)])
 sources = Glob("src/*.cpp")
 if host == "linux":
     env.Append(LIBS=["dl"])

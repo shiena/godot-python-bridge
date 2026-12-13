@@ -99,6 +99,7 @@ BRIDGE_PYTHON_SYMBOLS(DECLARE_SYMBOL)
 #undef DECLARE_SYMBOL
 
 godot::String initialize();
+godot::String library_path();
 }
 
 namespace py {

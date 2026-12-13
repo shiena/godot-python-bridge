@@ -326,6 +326,16 @@ bool PythonBridge::remove_var(String name) {
 }
 
 void PythonBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("is_initialized"), &PythonBridge::is_initialized);
+    ClassDB::bind_method(D_METHOD("python_version"), &PythonBridge::python_version);
+    ClassDB::bind_method(D_METHOD("python_home"), &PythonBridge::python_home);
+    ClassDB::bind_method(D_METHOD("python_library"), &PythonBridge::python_library);
+    ClassDB::bind_method(D_METHOD("sys_path"), &PythonBridge::sys_path);
+    ClassDB::bind_method(D_METHOD("platform"), &PythonBridge::platform);
+    ClassDB::bind_method(D_METHOD("architecture"), &PythonBridge::architecture);
+    ClassDB::bind_method(D_METHOD("runtime_info"), &PythonBridge::runtime_info);
+    ClassDB::bind_method(D_METHOD("has_module", "name"), &PythonBridge::has_module);
+    ClassDB::bind_method(D_METHOD("module_version", "name"), &PythonBridge::module_version);
     ClassDB::bind_method(D_METHOD("with_context", "manager", "callback"), &PythonBridge::with_context);
     ClassDB::bind_method(D_METHOD("last_exception"), &PythonBridge::last_exception);
     ClassDB::bind_method(D_METHOD("set_var", "name", "value"), &PythonBridge::set_var);

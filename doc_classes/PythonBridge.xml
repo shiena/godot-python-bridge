@@ -30,6 +30,12 @@
 				Returns the current buffer's memory address, or [code]0[/code] if there is no buffer. Keep the [PythonBuffer] returned by [method current_buffer] alive while native code uses the address.
 			</description>
 		</method>
+		<method name="architecture" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns x86_64 or arm64.
+			</description>
+		</method>
 		<method name="buffer_format" qualifiers="const">
 			<return type="String" />
 			<description>
@@ -110,6 +116,13 @@
 				Returns the variable named by [param name]. A missing name returns null and records a KeyError.
 			</description>
 		</method>
+		<method name="has_module">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Checks importlib.util.find_spec for [param name]. Finding a module does not guarantee that import succeeds.
+			</description>
+		</method>
 		<method name="has_var">
 			<return type="bool" />
 			<param index="0" name="name" type="String" />
@@ -122,6 +135,12 @@
 			<param index="0" name="name" type="String" />
 			<description>
 				Imports the Python module named by [param name] and returns it as a [PythonObject], or [code]null[/code] on failure. Use [method PythonObject.get_attr] on the returned module. To bind a name in the bridge's namespace, use [method execute] with an import statement.
+			</description>
+		</method>
+		<method name="is_initialized" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true if the bridge has a Python namespace.
 			</description>
 		</method>
 		<method name="last_error" qualifiers="const">
@@ -140,6 +159,37 @@
 			<return type="String" />
 			<description>
 				Returns the formatted Python traceback when available, otherwise the message from [method last_error]. Read it before another call clears the error.
+			</description>
+		</method>
+		<method name="module_version">
+			<return type="String" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Imports [param name] and reads __version__, falling back to distribution metadata. Returns an empty string on failure.
+			</description>
+		</method>
+		<method name="platform" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns windows or linux.
+			</description>
+		</method>
+		<method name="python_home" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the base interpreter prefix from sys.base_prefix.
+			</description>
+		</method>
+		<method name="python_library" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the path used to load the shared library.
+			</description>
+		</method>
+		<method name="python_version" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the loaded CPython version, or an empty string before successful initialization.
 			</description>
 		</method>
 		<method name="read_byte" qualifiers="const">
@@ -163,6 +213,12 @@
 				Removes [param name] from this bridge's namespace. A missing name returns false and records a KeyError.
 			</description>
 		</method>
+		<method name="runtime_info" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns initialization status, platform, architecture, bridge version, runtime paths, Python version and search paths. Includes gil_enabled after successful initialization. Does not reset [method last_error].
+			</description>
+		</method>
 		<method name="set_var">
 			<return type="bool" />
 			<param index="0" name="name" type="String" />
@@ -182,6 +238,12 @@
 			<return type="int" />
 			<description>
 				Returns the size of the current buffer in bytes, or [code]0[/code] if there is no buffer.
+			</description>
+		</method>
+		<method name="sys_path" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns a snapshot of string entries in Python's module search path.
 			</description>
 		</method>
 		<method name="with_context">
