@@ -18,7 +18,7 @@ bool instance(PyObject *obj, PyTypeObject *type) {
 
 }
 
-Variant PythonObject::convert(PyObject *obj, int depth) const {
+Variant PythonBridge::convert(PyObject *obj, int depth) {
     if (depth > 32) {
         py::PyErr_SetString(*py::PyExc_ValueError, "Nested result exceeds depth limit");
         return {};
@@ -62,20 +62,21 @@ Variant PythonObject::convert(PyObject *obj, int depth) const {
     py::Owned none(py::Py_BuildValue(""));
     if (!none || obj == none.get()) return {};
     if (py::PyObject_CheckBuffer(obj)) {
-        Ref<PythonBuffer> buffer = bridge->buffer_from(obj, false);
+        Ref<PythonBuffer> buffer = buffer_from(obj, false);
         if (buffer.is_valid()) {
             if (instance(obj, py::PyBytes_Type) || instance(obj, py::PyByteArray_Type))
                 return buffer->copy_bytes();
             return buffer;
         }
         // Unsupported formats are still usable as Python objects.
-        bridge->clear_error();
+        clear_error();
     }
     py::Py_IncRef(obj);
-    return bridge->wrap(obj);
+    return wrap(obj);
 }
 
 void PythonObject::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("as_callable"), &PythonObject::as_callable);
     ClassDB::bind_method(D_METHOD("_iter_init", "state"), &PythonObject::iter_init);
     ClassDB::bind_method(D_METHOD("_iter_next", "state"), &PythonObject::iter_next);
     ClassDB::bind_method(D_METHOD("_iter_get", "state"), &PythonObject::iter_get);
@@ -136,20 +137,20 @@ Ref<PythonObject> PythonObject::get_attr(String name) const {
 
 bool PythonObject::set_attr(String name, Variant item) {
     return access<bool>([&] {
-        py::Owned arg(PythonBridge::argument(item));
+        py::Owned arg(bridge->argument(item));
         return arg && py::PyObject_SetAttrString(value, name.utf8().get_data(), arg.get()) == 0;
     });
 }
 
 Ref<PythonObject> PythonObject::get_item(Variant key) const {
     return access<Ref<PythonObject>>([&] {
-        py::Owned arg(PythonBridge::argument(key));
+        py::Owned arg(bridge->argument(key));
         return bridge->wrap(arg ? py::PyObject_GetItem(value, arg.get()) : nullptr);
     });
 }
 
 Ref<PythonObject> PythonObject::invoke(Array args, Dictionary kwargs) const {
-    return access<Ref<PythonObject>>([&] { return bridge->wrap(PythonBridge::call(value, args, kwargs)); });
+    return access<Ref<PythonObject>>([&] { return bridge->wrap(bridge->call(value, args, kwargs)); });
 }
 
 Dictionary PythonObject::invoke_captured(Array args, Dictionary kwargs) const {
@@ -182,7 +183,7 @@ Dictionary PythonObject::invoke_captured(Array args, Dictionary kwargs) const {
             py::PySys_SetObject("stdout", old_out.get());
             return output;
         }
-        py::Owned result(PythonBridge::call(value, args, kwargs));
+        py::Owned result(bridge->call(value, args, kwargs));
         if (!result) bridge->fail();
         py::PySys_SetObject("stderr", old_err.get());
         py::PySys_SetObject("stdout", old_out.get());
@@ -232,7 +233,7 @@ Array PythonObject::as_array() const {
             py::PyErr_SetString(*py::PyExc_TypeError, "Expected list or tuple");
             return Array();
         }
-        Variant converted = convert(value, 0);
+        Variant converted = bridge->convert(value, 0);
         return converted.get_type() == Variant::ARRAY ? Array(converted) : Array();
     });
 }
@@ -254,7 +255,7 @@ String PythonObject::type_name() const {
 Ref<PythonObject> PythonObject::invoke_method(String name, Array args, Dictionary kwargs) const {
     return access<Ref<PythonObject>>([&] {
         py::Owned method(py::PyObject_GetAttrString(value, name.utf8().get_data()));
-        return bridge->wrap(method ? PythonBridge::call(method.get(), args, kwargs) : nullptr);
+        return bridge->wrap(method ? bridge->call(method.get(), args, kwargs) : nullptr);
     });
 }
 
@@ -272,16 +273,16 @@ bool PythonObject::del_attr(String name) {
 
 bool PythonObject::set_item(Variant key, Variant item) {
     return access<bool>([&] {
-        py::Owned index(PythonBridge::argument(key));
+        py::Owned index(bridge->argument(key));
         if (!index) return false;
-        py::Owned arg(PythonBridge::argument(item));
+        py::Owned arg(bridge->argument(item));
         return arg && py::PyObject_SetItem(value, index.get(), arg.get()) == 0;
     });
 }
 
 bool PythonObject::del_item(Variant key) {
     return access<bool>([&] {
-        py::Owned index(PythonBridge::argument(key));
+        py::Owned index(bridge->argument(key));
         return index && py::PyObject_DelItem(value, index.get()) == 0;
     });
 }
@@ -292,7 +293,7 @@ int64_t PythonObject::length() const {
 
 bool PythonObject::contains(Variant item) const {
     return access<bool>([&] {
-        py::Owned arg(PythonBridge::argument(item));
+        py::Owned arg(bridge->argument(item));
         return arg && py::PySequence_Contains(value, arg.get()) == 1;
     });
 }
@@ -305,7 +306,7 @@ String PythonObject::repr() const {
 }
 
 Variant PythonObject::to_variant() const {
-    return access<Variant>([&] { return convert(value, 0); });
+    return access<Variant>([&] { return bridge->convert(value, 0); });
 }
 
 Dictionary PythonObject::as_dictionary() const {
@@ -314,7 +315,7 @@ Dictionary PythonObject::as_dictionary() const {
             py::PyErr_SetString(*py::PyExc_TypeError, "Expected dict");
             return Dictionary();
         }
-        Variant result = convert(value, 0);
+        Variant result = bridge->convert(value, 0);
         return result.get_type() == Variant::DICTIONARY ? Dictionary(result) : Dictionary();
     });
 }

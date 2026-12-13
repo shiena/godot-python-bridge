@@ -14,6 +14,8 @@ class PythonObject;
 class PythonBridge : public godot::RefCounted {
     GDCLASS(PythonBridge, godot::RefCounted)
     friend class PythonObject;
+    friend struct GodotProxy;
+    godot::Variant convert(PyObject *obj, int depth);
     PyObject *scope = nullptr;
     mutable std::recursive_mutex session;
     godot::Ref<PythonBuffer> current;
@@ -22,14 +24,14 @@ class PythonBridge : public godot::RefCounted {
 
     void clear_error();
     godot::Ref<PythonObject> wrap(PyObject *owned);
-    static PyObject *call(PyObject *fn, const godot::Array &args, const godot::Dictionary &kwargs);
+    PyObject *call(PyObject *fn, const godot::Array &args, const godot::Dictionary &kwargs);
     godot::Ref<PythonBuffer> buffer_from(PyObject *value, bool flat);
 
     std::unique_lock<std::recursive_mutex> enter() const;
     void publish(Py_buffer &next);
     bool fail();
     PyObject *run(godot::String code, int mode);
-    static PyObject *argument(const godot::Variant &v, int depth = 0);
+    PyObject *argument(const godot::Variant &v, int depth = 0);
     bool invoke(godot::String function, godot::Array args, godot::Dictionary kwargs);
 
 protected:

@@ -4,6 +4,8 @@
 		Runs Python code and shares Python objects and numeric buffers with GDScript.
 	</brief_description>
 	<description>
+		On the main thread, pass a [Callable] to Python as a function. A Godot [Object] exposes [code]get(name)[/code], [code]set(name, value)[/code] and [code]call(method, *args)[/code]. Keep the object alive while Python uses it.
+		A [Signal] exposes [code]emit(*args)[/code], [code]connect(fn)[/code] and [code]disconnect(fn)[/code]. Disconnect with the same Python function to release the callback. See [method PythonObject.as_callable].
 		Each bridge has its own namespace. All bridges in a process share the CPython interpreter and imported modules.
 		Set [code]PYTHONNET_PYDLL[/code] to the absolute path of a trusted Python DLL before creating the first bridge. Use [code]PYTHONBRIDGE_PATH[/code] for additional module directories separated by semicolons. Restart Godot to switch runtimes.
 		[codeblock]

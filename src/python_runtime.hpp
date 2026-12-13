@@ -86,6 +86,11 @@
     X(PyObject_Free) \
     X(PyBuffer_FillInfo) \
     X(PyMemoryView_FromObject) \
+    X(PyCFunction_NewEx) \
+    X(PyCapsule_New) \
+    X(PyCapsule_GetPointer) \
+    X(PyExc_RuntimeError) \
+    X(PyExc_ReferenceError) \
     X(Py_IncRef)
 
 namespace py {

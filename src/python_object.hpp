@@ -8,7 +8,7 @@ class PythonObject : public godot::RefCounted {
     godot::Ref<PythonBridge> bridge;
     PyObject *value = nullptr;
 
-    godot::Variant convert(PyObject *obj, int depth) const;
+    friend class PythonCallback;
     template<class Result, class Operation>
     Result access(Operation operation) const;
 
@@ -17,6 +17,7 @@ protected:
 
 public:
     ~PythonObject();
+    godot::Callable as_callable() const;
     bool iter_init(godot::Array state) const;
     bool iter_next(godot::Array state) const;
     godot::Ref<PythonObject> iter_get(godot::Array state) const;

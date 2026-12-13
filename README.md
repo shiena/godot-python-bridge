@@ -114,6 +114,30 @@ A failed object lookup or call returns Godot `null`. A successful call returning
 - `invoke_captured(args)` returns a dictionary containing `result`, `stdout` and `stderr`. Setup failure returns an empty dictionary. A Python exception leaves `result` null. Read `last_traceback()` before the next operation. Python streams are shared across threads, so concurrent output can appear in the same capture.
 - A `PythonObject` retains its originating bridge and uses its lock. Keep the receiver alive until completion when passing a method to `Thread.start()`. See [object tests](demo/objects.gd).
 
+## Call functions in both directions
+
+Pass keyword arguments in the final dictionary. Iterating a Python iterable in GDScript yields a `PythonObject` for each element.
+
+```gdscript
+var py := PythonBridge.new()
+var values := py.call_object("sorted", [[1, 3, 2]], {"reverse": true})
+for item in values:
+    print(item.as_int())
+
+py.set_var("double_it", func(x): return x * 2)
+print(py.evaluate("double_it(21)"))
+var triple := py.evaluate_object("lambda x: x * 3").as_callable()
+print(triple.call(7))
+```
+
+Pass and use Godot objects and signals on the main thread. After `py.set_var("node", node)`, Python can use `node.get("name")`, `node.set("name", "NewName")` and `node.call("get_child_count")`. The Python proxy does not keep the object alive.
+
+Signals support `event.connect(fn)`, `event.emit(value)` and `event.disconnect(fn)`. Disconnect with the same function when finished to release the function and bridge. See the [interop tests](demo/interop.gd).
+
+Use `to_variant()` to convert Python lists and dictionaries recursively. After a failure, save `py.last_exception()` before the next operation to inspect the exception type, message and traceback later.
+
+Python receives a read-only, zero-copy `memoryview` for `PackedByteArray`, `PackedFloat32Array`, `PackedFloat64Array` and `PackedVector3Array`. Vector components appear in a flat sequence. Later writes in Godot leave existing views unchanged.
+
 ## Share a Python byte array
 
 ```gdscript
@@ -225,6 +249,7 @@ $env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_p
 & $godot --headless --path demo --import
 & $godot --headless --path demo --script test.gd
 & $godot --headless --path demo --script objects.gd
+& $godot --headless --path demo --script interop.gd
 & $godot --headless --path demo --script threads.gd
 & $godot --headless --path demo --script bench.gd
 ```

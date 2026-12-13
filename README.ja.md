@@ -114,6 +114,30 @@ print(result.get_item(1).as_int()) # 12
 - `invoke_captured(args)`は`result`、`stdout`、`stderr`を含む辞書を返します。準備に失敗した場合は空の辞書、呼び出し中の例外では`result`が`null`になります。`last_traceback()`は次の操作の前に読み取ってください。Pythonの標準ストリームは全スレッドで共有されるため、ログ取得中は他のPython処理の出力も混ざることがあります。
 - `PythonObject`は元のブリッジを保持し、そのロックを使います。`Thread.start()`にメソッドを渡す場合は、完了まで呼び出し対象の参照を保持してください。[テスト例](demo/objects.gd)も参照してください。
 
+## GDScriptとPythonから互いの関数を呼び出す
+
+最後の引数に辞書を渡すと、Pythonのキーワード引数を指定できます。Pythonの反復可能なオブジェクトを `for` で走査すると、各要素を `PythonObject` として受け取れます。
+
+```gdscript
+var py := PythonBridge.new()
+var values := py.call_object("sorted", [[1, 3, 2]], {"reverse": true})
+for item in values:
+    print(item.as_int())
+
+py.set_var("double_it", func(x): return x * 2)
+print(py.evaluate("double_it(21)"))
+var triple := py.evaluate_object("lambda x: x * 3").as_callable()
+print(triple.call(7))
+```
+
+Godotのオブジェクトやシグナルはメインスレッドで渡し、呼び出してください。`py.set_var("node", node)` で渡したオブジェクトは、Pythonから `node.get("name")`、`node.set("name", "NewName")`、`node.call("get_child_count")` で操作できます。Python側の参照はオブジェクトの寿命を延ばしません。
+
+シグナルには `event.connect(fn)`、`event.emit(value)`、`event.disconnect(fn)` が使えます。接続中は関数とブリッジが保持されるため、使い終わったら同じ関数で解除してください。[双方向の呼び出し例](demo/interop.gd)も参照してください。
+
+`to_variant()` はPythonのリストや辞書を再帰的に変換します。失敗したときは次の操作の前に `py.last_exception()` を保存すると、後から例外の型、メッセージ、トレースバックを確認できます。
+
+`PackedByteArray`、`PackedFloat32Array`、`PackedFloat64Array`、`PackedVector3Array` は読み取り専用の `memoryview` としてコピーせずに渡せます。ベクトルは成分順に並びます。Godot側で配列を変更しても、既存のビューには変更が反映されません。
+
 ## Pythonのバイト配列を共有する
 
 ```gdscript
@@ -225,6 +249,7 @@ $env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_p
 & $godot --headless --path demo --import
 & $godot --headless --path demo --script test.gd
 & $godot --headless --path demo --script objects.gd
+& $godot --headless --path demo --script interop.gd
 & $godot --headless --path demo --script threads.gd
 & $godot --headless --path demo --script bench.gd
 ```

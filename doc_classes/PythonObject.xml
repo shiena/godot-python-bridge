@@ -38,6 +38,12 @@
 				Returns a shared [PythonBuffer] for a C-contiguous numeric array, including multidimensional arrays. Supports native-endian integers, float32, and float64. Returns [code]null[/code] on failure. This leaves the bridge's current buffer unchanged.
 			</description>
 		</method>
+		<method name="as_callable" qualifiers="const">
+			<return type="Callable" />
+			<description>
+				Returns a [Callable] that invokes this Python function on the main thread and converts its result with [method to_variant]. Returns an empty callable for non-callable values. Disconnect signals when finished to release the function and its bridge.
+			</description>
+		</method>
 		<method name="as_dictionary" qualifiers="const">
 			<return type="Dictionary" />
 			<description>

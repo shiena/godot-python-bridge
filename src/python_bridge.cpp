@@ -1,6 +1,7 @@
 #include "python_bridge.hpp"
 #include "gil.hpp"
 #include "packed_view.hpp"
+#include "godot_proxy.hpp"
 #include "python_object.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
@@ -108,9 +109,11 @@ PyObject *PythonBridge::argument(const Variant &v, int depth) {
                 py::Py_IncRef(buffer->view.obj);
                 return buffer->view.obj;
             }
-            py::PyErr_SetString(*py::PyExc_TypeError, "Expected a PythonObject or PythonBuffer");
-            return nullptr;
+            return GodotProxy::create(this, v);
         }
+        case Variant::CALLABLE:
+        case Variant::SIGNAL:
+            return GodotProxy::create(this, v);
         case Variant::VECTOR2: {
             Vector2 a = v;
             return py::Py_BuildValue("(dd)", a.x, a.y);
