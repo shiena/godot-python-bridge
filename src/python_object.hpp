@@ -16,11 +16,19 @@ protected:
 
 public:
     ~PythonObject();
+    godot::Ref<PythonObject> invoke_method(godot::String name, godot::Array args, godot::Dictionary kwargs) const;
+    bool has_attr(godot::String name) const;
+    bool del_attr(godot::String name);
+    bool set_item(godot::Variant key, godot::Variant item);
+    bool del_item(godot::Variant key);
+    int64_t length() const;
+    bool contains(godot::Variant item) const;
+    godot::String repr() const;
     godot::Ref<PythonObject> get_attr(godot::String name) const;
     bool set_attr(godot::String name, godot::Variant item);
     godot::Ref<PythonObject> get_item(godot::Variant key) const;
-    godot::Ref<PythonObject> invoke(godot::Array args) const;
-    godot::Dictionary invoke_captured(godot::Array args) const;
+    godot::Ref<PythonObject> invoke(godot::Array args, godot::Dictionary kwargs) const;
+    godot::Dictionary invoke_captured(godot::Array args, godot::Dictionary kwargs) const;
     godot::Ref<PythonBuffer> as_buffer() const;
     int64_t as_int() const;
     double as_float() const;

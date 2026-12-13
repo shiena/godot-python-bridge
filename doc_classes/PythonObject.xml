@@ -54,6 +54,27 @@
 				Returns the result of Python's [code]str()[/code] as a Godot string, or an empty string on failure.
 			</description>
 		</method>
+		<method name="contains" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="item" type="Variant" />
+			<description>
+				Tests membership of [param item]. For dictionaries this checks the keys.
+			</description>
+		</method>
+		<method name="del_attr">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Deletes attribute [param name]. Returns false on failure.
+			</description>
+		</method>
+		<method name="del_item">
+			<return type="bool" />
+			<param index="0" name="key" type="Variant" />
+			<description>
+				Deletes the item at [param key]. Returns false on failure.
+			</description>
+		</method>
 		<method name="get_attr" qualifiers="const">
 			<return type="PythonObject" />
 			<param index="0" name="name" type="String" />
@@ -68,18 +89,36 @@
 				Returns the result of Python indexing with [param key]. Supports sequence indices and dictionary keys. Returns [code]null[/code] if the operation fails.
 			</description>
 		</method>
+		<method name="has_attr" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Tests whether attribute [param name] exists. An AttributeError means the attribute is absent.
+			</description>
+		</method>
 		<method name="invoke" qualifiers="const">
 			<return type="PythonObject" />
 			<param index="0" name="args" type="Array" default="[]" />
+			<param index="1" name="kwargs" type="Dictionary" default="{}" />
 			<description>
-				Calls this Python object with positional [param args]. Godot scalars, arrays, dictionaries, and [code]null[/code] convert to Python values. A [PythonObject] or [PythonBuffer] passes the original Python object. Returns [code]null[/code] on failure.
+				Calls this Python object with positional [param args]. Godot scalars, arrays, dictionaries, and [code]null[/code] convert to Python values. A [PythonObject] or [PythonBuffer] passes the original Python object. Returns [code]null[/code] on failure. Pass keyword arguments in [param kwargs] using string keys.
 			</description>
 		</method>
 		<method name="invoke_captured" qualifiers="const">
 			<return type="Dictionary" />
 			<param index="0" name="args" type="Array" default="[]" />
+			<param index="1" name="kwargs" type="Dictionary" default="{}" />
 			<description>
-				Calls [method invoke] with [param args] while capturing Python output. The dictionary contains [code]result[/code], [code]stdout[/code], and [code]stderr[/code]. An exception leaves the result null. Setup failure returns an empty dictionary. Python streams are shared, so output from concurrent jobs can appear in the capture.
+				Calls [method invoke] with [param args] while capturing Python output. The dictionary contains [code]result[/code], [code]stdout[/code], and [code]stderr[/code]. An exception leaves the result null. Setup failure returns an empty dictionary. Python streams are shared, so output from concurrent jobs can appear in the capture. Pass keyword arguments in [param kwargs] using string keys.
+			</description>
+		</method>
+		<method name="invoke_method" qualifiers="const">
+			<return type="PythonObject" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Array" default="[]" />
+			<param index="2" name="kwargs" type="Dictionary" default="{}" />
+			<description>
+				Calls the method named by [param name] with positional [param args]. Returns null if lookup or invocation fails. Pass keyword arguments in [param kwargs] using string keys.
 			</description>
 		</method>
 		<method name="is_none" qualifiers="const">
@@ -88,12 +127,32 @@
 				Returns [code]true[/code] if this object represents Python [code]None[/code]. Check for Godot [code]null[/code] before calling this method.
 			</description>
 		</method>
+		<method name="length" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns Python's len() or zero on failure. Check [method PythonBridge.last_error] to distinguish an empty collection.
+			</description>
+		</method>
+		<method name="repr" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the Python repr() string or an empty string on failure.
+			</description>
+		</method>
 		<method name="set_attr">
 			<return type="bool" />
 			<param index="0" name="name" type="String" />
 			<param index="1" name="value" type="Variant" />
 			<description>
 				Sets the attribute named by [param name] to the converted [param value]. Returns [code]false[/code] if conversion or assignment fails.
+			</description>
+		</method>
+		<method name="set_item">
+			<return type="bool" />
+			<param index="0" name="key" type="Variant" />
+			<param index="1" name="value" type="Variant" />
+			<description>
+				Assigns [param value] at [param key] in a mutable mapping or sequence.
 			</description>
 		</method>
 		<method name="type_name" qualifiers="const">

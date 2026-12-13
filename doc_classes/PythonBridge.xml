@@ -37,25 +37,28 @@
 		<method name="call_array">
 			<return type="bool" />
 			<param index="0" name="function" type="String" />
-			<param index="1" name="args" type="Array" />
+			<param index="1" name="args" type="Array" default="[]" />
+			<param index="2" name="kwargs" type="Dictionary" default="{}" />
 			<description>
-				Calls [param function] with positional [param args]. Returns [code]true[/code] and replaces the current buffer on success. On failure, the previous buffer stays available. See [method call_buffer] for array requirements.
+				Calls [param function] with positional [param args]. Returns [code]true[/code] and replaces the current buffer on success. On failure, the previous buffer stays available. See [method call_buffer] for array requirements. Pass keyword arguments in [param kwargs] using string keys.
 			</description>
 		</method>
 		<method name="call_buffer">
 			<return type="PythonBuffer" />
 			<param index="0" name="function" type="String" />
-			<param index="1" name="args" type="Array" />
+			<param index="1" name="args" type="Array" default="[]" />
+			<param index="2" name="kwargs" type="Dictionary" default="{}" />
 			<description>
-				Evaluates [param function] and calls it with positional [param args]. Returns a shared [PythonBuffer] and makes it current, or returns [code]null[/code] on failure. The result must be a one-dimensional, C-contiguous array of native integers, float32, or float64. For multidimensional arrays, use [method call_object] followed by [method PythonObject.as_buffer].
+				Evaluates [param function] and calls it with positional [param args]. Returns a shared [PythonBuffer] and makes it current, or returns [code]null[/code] on failure. The result must be a one-dimensional, C-contiguous array of native integers, float32, or float64. For multidimensional arrays, use [method call_object] followed by [method PythonObject.as_buffer]. Pass keyword arguments in [param kwargs] using string keys.
 			</description>
 		</method>
 		<method name="call_object">
 			<return type="PythonObject" />
 			<param index="0" name="function" type="String" />
 			<param index="1" name="args" type="Array" default="[]" />
+			<param index="2" name="kwargs" type="Dictionary" default="{}" />
 			<description>
-				Evaluates [param function] in this bridge's namespace and calls it with positional [param args]. Returns the Python result or [code]null[/code] on failure. For example, [code]py.call_object("len", [[1, 2]])[/code] wraps the integer 2. See [method PythonObject.invoke] for argument conversions.
+				Evaluates [param function] in this bridge's namespace and calls it with positional [param args]. Returns the Python result or [code]null[/code] on failure. For example, [code]py.call_object("len", [[1, 2]])[/code] wraps the integer 2. See [method PythonObject.invoke] for argument conversions. Pass keyword arguments in [param kwargs] using string keys.
 			</description>
 		</method>
 		<method name="count" qualifiers="const">

@@ -45,11 +45,19 @@ Variant convert(PyObject *obj, int depth) {
 }
 
 void PythonObject::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("invoke_method", "name", "args", "kwargs"), &PythonObject::invoke_method, DEFVAL(Array()), DEFVAL(Dictionary()));
+    ClassDB::bind_method(D_METHOD("has_attr", "name"), &PythonObject::has_attr);
+    ClassDB::bind_method(D_METHOD("del_attr", "name"), &PythonObject::del_attr);
+    ClassDB::bind_method(D_METHOD("set_item", "key", "value"), &PythonObject::set_item);
+    ClassDB::bind_method(D_METHOD("del_item", "key"), &PythonObject::del_item);
+    ClassDB::bind_method(D_METHOD("length"), &PythonObject::length);
+    ClassDB::bind_method(D_METHOD("contains", "item"), &PythonObject::contains);
+    ClassDB::bind_method(D_METHOD("repr"), &PythonObject::repr);
     ClassDB::bind_method(D_METHOD("get_attr", "name"), &PythonObject::get_attr);
     ClassDB::bind_method(D_METHOD("set_attr", "name", "value"), &PythonObject::set_attr);
     ClassDB::bind_method(D_METHOD("get_item", "key"), &PythonObject::get_item);
-    ClassDB::bind_method(D_METHOD("invoke", "args"), &PythonObject::invoke, DEFVAL(Array()));
-    ClassDB::bind_method(D_METHOD("invoke_captured", "args"), &PythonObject::invoke_captured, DEFVAL(Array()));
+    ClassDB::bind_method(D_METHOD("invoke", "args", "kwargs"), &PythonObject::invoke, DEFVAL(Array()), DEFVAL(Dictionary()));
+    ClassDB::bind_method(D_METHOD("invoke_captured", "args", "kwargs"), &PythonObject::invoke_captured, DEFVAL(Array()), DEFVAL(Dictionary()));
     ClassDB::bind_method(D_METHOD("as_buffer"), &PythonObject::as_buffer);
     ClassDB::bind_method(D_METHOD("as_int"), &PythonObject::as_int);
     ClassDB::bind_method(D_METHOD("as_float"), &PythonObject::as_float);
@@ -101,11 +109,11 @@ Ref<PythonObject> PythonObject::get_item(Variant key) const {
     });
 }
 
-Ref<PythonObject> PythonObject::invoke(Array args) const {
-    return access<Ref<PythonObject>>([&] { return bridge->wrap(PythonBridge::call(value, args)); });
+Ref<PythonObject> PythonObject::invoke(Array args, Dictionary kwargs) const {
+    return access<Ref<PythonObject>>([&] { return bridge->wrap(PythonBridge::call(value, args, kwargs)); });
 }
 
-Dictionary PythonObject::invoke_captured(Array args) const {
+Dictionary PythonObject::invoke_captured(Array args, Dictionary kwargs) const {
     return access<Dictionary>([&] {
         // sys.stdout and sys.stderr are shared even while Python releases the GIL.
         static std::recursive_mutex capture_mutex;
@@ -135,7 +143,7 @@ Dictionary PythonObject::invoke_captured(Array args) const {
             py::PySys_SetObject("stdout", old_out.get());
             return output;
         }
-        py::Owned result(PythonBridge::call(value, args));
+        py::Owned result(PythonBridge::call(value, args, kwargs));
         if (!result) bridge->fail();
         py::PySys_SetObject("stderr", old_err.get());
         py::PySys_SetObject("stdout", old_out.get());
@@ -201,5 +209,58 @@ String PythonObject::type_name() const {
     return access<String>([&] {
         py::Owned name(py::PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(value)), "__name__"));
         return name ? string_value(name.get()) : String();
+    });
+}
+
+Ref<PythonObject> PythonObject::invoke_method(String name, Array args, Dictionary kwargs) const {
+    return access<Ref<PythonObject>>([&] {
+        py::Owned method(py::PyObject_GetAttrString(value, name.utf8().get_data()));
+        return bridge->wrap(method ? PythonBridge::call(method.get(), args, kwargs) : nullptr);
+    });
+}
+
+bool PythonObject::has_attr(String name) const {
+    return access<bool>([&] {
+        py::Owned attr(py::PyObject_GetAttrString(value, name.utf8().get_data()));
+        if (!attr && py::PyErr_ExceptionMatches(*py::PyExc_AttributeError)) py::PyErr_Clear();
+        return bool(attr);
+    });
+}
+
+bool PythonObject::del_attr(String name) {
+    return access<bool>([&] { return py::PyObject_SetAttrString(value, name.utf8().get_data(), nullptr) == 0; });
+}
+
+bool PythonObject::set_item(Variant key, Variant item) {
+    return access<bool>([&] {
+        py::Owned index(PythonBridge::argument(key));
+        if (!index) return false;
+        py::Owned arg(PythonBridge::argument(item));
+        return arg && py::PyObject_SetItem(value, index.get(), arg.get()) == 0;
+    });
+}
+
+bool PythonObject::del_item(Variant key) {
+    return access<bool>([&] {
+        py::Owned index(PythonBridge::argument(key));
+        return index && py::PyObject_DelItem(value, index.get()) == 0;
+    });
+}
+
+int64_t PythonObject::length() const {
+    return access<int64_t>([&] { return py::PyObject_Size(value); });
+}
+
+bool PythonObject::contains(Variant item) const {
+    return access<bool>([&] {
+        py::Owned arg(PythonBridge::argument(item));
+        return arg && py::PySequence_Contains(value, arg.get()) == 1;
+    });
+}
+
+String PythonObject::repr() const {
+    return access<String>([&] {
+        py::Owned text(py::PyObject_Repr(value));
+        return text ? string_value(text.get()) : String();
     });
 }

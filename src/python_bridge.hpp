@@ -21,7 +21,7 @@ class PythonBridge : public godot::RefCounted {
 
     void clear_error();
     godot::Ref<PythonObject> wrap(PyObject *owned);
-    static PyObject *call(PyObject *fn, const godot::Array &args);
+    static PyObject *call(PyObject *fn, const godot::Array &args, const godot::Dictionary &kwargs);
     godot::Ref<PythonBuffer> buffer_from(PyObject *value, bool flat);
 
     std::unique_lock<std::recursive_mutex> enter() const;
@@ -29,7 +29,7 @@ class PythonBridge : public godot::RefCounted {
     bool fail();
     PyObject *run(godot::String code, int mode);
     static PyObject *argument(const godot::Variant &v, int depth = 0);
-    bool invoke(godot::String function, godot::Array args);
+    bool invoke(godot::String function, godot::Array args, godot::Dictionary kwargs);
 
 protected:
     static void _bind_methods();
@@ -43,12 +43,12 @@ public:
     godot::Ref<PythonObject> import_module(godot::String name);
     godot::Ref<PythonObject> create_scope(godot::Dictionary values);
     godot::Ref<PythonObject> evaluate_object(godot::String expression);
-    godot::Ref<PythonObject> call_object(godot::String function, godot::Array args);
+    godot::Ref<PythonObject> call_object(godot::String function, godot::Array args, godot::Dictionary kwargs);
     bool execute(godot::String code);
     godot::String evaluate(godot::String expression);
     godot::Ref<PythonBuffer> current_buffer() const;
-    godot::Ref<PythonBuffer> call_buffer(godot::String function, godot::Array args);
-    bool call_array(godot::String function, godot::Array args);
+    godot::Ref<PythonBuffer> call_buffer(godot::String function, godot::Array args, godot::Dictionary kwargs);
+    bool call_array(godot::String function, godot::Array args, godot::Dictionary kwargs);
     bool share(godot::String expression);
     int64_t count() const;
     godot::String buffer_format() const;

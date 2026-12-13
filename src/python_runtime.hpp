@@ -64,6 +64,13 @@
     X(PyObject_CallFunctionObjArgs) \
     X(PyDict_SetItem) \
     X(PySys_SetObject) \
+    X(PyObject_Call) \
+    X(PyObject_SetItem) \
+    X(PyObject_DelItem) \
+    X(PyObject_Size) \
+    X(PyObject_Repr) \
+    X(PyErr_ExceptionMatches) \
+    X(PyExc_AttributeError) \
     X(Py_IncRef)
 
 namespace py {

@@ -99,6 +99,7 @@ PyObject *PythonBridge::argument(const Variant &v, int depth) {
         case Variant::BOOL: return py::PyBool_FromLong(bool(v));
         case Variant::INT: return py::PyLong_FromLongLong(int64_t(v));
         case Variant::FLOAT: return py::PyFloat_FromDouble(double(v));
+        case Variant::STRING_NAME:
         case Variant::STRING: {
             auto bytes = String(v).utf8();
             return py::PyUnicode_FromStringAndSize(bytes.get_data(), bytes.length());
@@ -184,28 +185,30 @@ Ref<PythonObject> PythonBridge::evaluate_object(String expression) {
     return wrap(run(expression, Py_eval_input));
 }
 
-PyObject *PythonBridge::call(PyObject *fn, const Array &args) {
+PyObject *PythonBridge::call(PyObject *fn, const Array &args, const Dictionary &kwargs) {
     py::Owned tuple(py::PyTuple_New(args.size()));
     if (!tuple) return nullptr;
     for (int i = 0; i < args.size(); ++i) {
         PyObject *item = argument(args[i]);
         if (!item || py::PyTuple_SetItem(tuple.get(), i, item) < 0) return nullptr;
     }
-    return py::PyObject_CallObject(fn, tuple.get());
+    if (kwargs.is_empty()) return py::PyObject_CallObject(fn, tuple.get());
+    py::Owned keywords(argument(kwargs));
+    return keywords ? py::PyObject_Call(fn, tuple.get(), keywords.get()) : nullptr;
 }
 
-Ref<PythonObject> PythonBridge::call_object(String function, Array args) {
+Ref<PythonObject> PythonBridge::call_object(String function, Array args, Dictionary kwargs) {
     auto guard = enter();
     if (!guard || !scope) return {};
     Gil lock;
     py::Owned fn(run(function, Py_eval_input));
-    return wrap(fn ? call(fn.get(), args) : nullptr);
+    return wrap(fn ? call(fn.get(), args, kwargs) : nullptr);
 }
 
-bool PythonBridge::invoke(String function, Array args) {
+bool PythonBridge::invoke(String function, Array args, Dictionary kwargs) {
     Gil lock;
     py::Owned fn(run(function, Py_eval_input));
-    py::Owned result(fn ? call(fn.get(), args) : nullptr);
+    py::Owned result(fn ? call(fn.get(), args, kwargs) : nullptr);
     if (!result) return fail();
     auto buffer = buffer_from(result.get(), true);
     if (buffer.is_null()) return false;
@@ -243,11 +246,11 @@ void PythonBridge::_bind_methods() {
     ClassDB::bind_method(D_METHOD("import_module", "name"), &PythonBridge::import_module);
     ClassDB::bind_method(D_METHOD("create_scope", "values"), &PythonBridge::create_scope, DEFVAL(Dictionary()));
     ClassDB::bind_method(D_METHOD("evaluate_object", "expression"), &PythonBridge::evaluate_object);
-    ClassDB::bind_method(D_METHOD("call_object", "function", "args"), &PythonBridge::call_object, DEFVAL(Array()));
+    ClassDB::bind_method(D_METHOD("call_object", "function", "args", "kwargs"), &PythonBridge::call_object, DEFVAL(Array()), DEFVAL(Dictionary()));
     ClassDB::bind_method(D_METHOD("with_gil", "callback"), &PythonBridge::with_gil);
-    ClassDB::bind_method(D_METHOD("call_buffer", "function", "args"), &PythonBridge::call_buffer);
+    ClassDB::bind_method(D_METHOD("call_buffer", "function", "args", "kwargs"), &PythonBridge::call_buffer, DEFVAL(Array()), DEFVAL(Dictionary()));
     ClassDB::bind_method(D_METHOD("current_buffer"), &PythonBridge::current_buffer);
-    ClassDB::bind_method(D_METHOD("call_array", "function", "args"), &PythonBridge::call_array);
+    ClassDB::bind_method(D_METHOD("call_array", "function", "args", "kwargs"), &PythonBridge::call_array, DEFVAL(Array()), DEFVAL(Dictionary()));
     ClassDB::bind_method(D_METHOD("count"), &PythonBridge::count);
     ClassDB::bind_method(D_METHOD("buffer_format"), &PythonBridge::buffer_format);
     ClassDB::bind_method(D_METHOD("read_number", "index"), &PythonBridge::read_number);
@@ -328,14 +331,14 @@ Ref<PythonBuffer> PythonBridge::current_buffer() const {
     return current;
 }
 
-Ref<PythonBuffer> PythonBridge::call_buffer(String function, Array args) {
+Ref<PythonBuffer> PythonBridge::call_buffer(String function, Array args, Dictionary kwargs) {
     auto guard = enter();
     if (!guard || !scope) return {};
-    return invoke(function, args) ? current : Ref<PythonBuffer>();
+    return invoke(function, args, kwargs) ? current : Ref<PythonBuffer>();
 }
 
-bool PythonBridge::call_array(String function, Array args) {
-    return call_buffer(function, args).is_valid();
+bool PythonBridge::call_array(String function, Array args, Dictionary kwargs) {
+    return call_buffer(function, args, kwargs).is_valid();
 }
 
 bool PythonBridge::share(String expression) {
