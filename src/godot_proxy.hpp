@@ -4,6 +4,7 @@
 
 struct GodotProxy {
     static void initialize();
+    static bool is_main_thread();
     static PyObject *create(PythonBridge *bridge, const godot::Variant &value);
 
 private:

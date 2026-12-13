@@ -62,14 +62,13 @@ Variant PythonBridge::convert(PyObject *obj, int depth) {
     py::Owned none(py::Py_BuildValue(""));
     if (!none || obj == none.get()) return {};
     if (py::PyObject_CheckBuffer(obj)) {
-        Ref<PythonBuffer> buffer = buffer_from(obj, false);
+        Ref<PythonBuffer> buffer = buffer_from(obj, false, false);
         if (buffer.is_valid()) {
             if (instance(obj, py::PyBytes_Type) || instance(obj, py::PyByteArray_Type))
                 return buffer->copy_bytes();
             return buffer;
         }
         // Unsupported formats are still usable as Python objects.
-        clear_error();
     }
     py::Py_IncRef(obj);
     return wrap(obj);

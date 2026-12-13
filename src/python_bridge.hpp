@@ -15,6 +15,7 @@ class PythonBridge : public godot::RefCounted {
     GDCLASS(PythonBridge, godot::RefCounted)
     friend class PythonObject;
     friend struct GodotProxy;
+    friend class PythonDeferred;
     godot::Variant convert(PyObject *obj, int depth);
     PyObject *scope = nullptr;
     mutable std::recursive_mutex session;
@@ -25,7 +26,7 @@ class PythonBridge : public godot::RefCounted {
     void clear_error();
     godot::Ref<PythonObject> wrap(PyObject *owned);
     PyObject *call(PyObject *fn, const godot::Array &args, const godot::Dictionary &kwargs);
-    godot::Ref<PythonBuffer> buffer_from(PyObject *value, bool flat);
+    godot::Ref<PythonBuffer> buffer_from(PyObject *value, bool flat, bool report = true);
 
     std::unique_lock<std::recursive_mutex> enter() const;
     void publish(Py_buffer &next);
@@ -38,6 +39,9 @@ protected:
     static void _bind_methods();
 
 public:
+    enum QueuePolicy { QUEUE_ALL, QUEUE_KEEP_LATEST, QUEUE_DROP_OLDEST, QUEUE_DROP_NEWEST };
+    godot::Ref<PythonObject> deferred_callable(godot::Callable callback, QueuePolicy policy,
+            int64_t capacity, bool copy_args);
     PythonBridge();
     bool is_initialized() const { return scope != nullptr; }
     godot::String python_version() const;
@@ -77,3 +81,5 @@ public:
     int64_t read_byte(int64_t index) const;
     bool write_byte(int64_t index, int64_t value);
 };
+
+VARIANT_ENUM_CAST(PythonBridge::QueuePolicy)

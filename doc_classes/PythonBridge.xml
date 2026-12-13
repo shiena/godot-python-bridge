@@ -88,6 +88,16 @@
 				Returns the last buffer stored by [method share], [method call_buffer], or [method call_array], or [code]null[/code] before the first success. Retain the returned object to keep that buffer alive across later calls.
 			</description>
 		</method>
+		<method name="deferred_callable">
+			<return type="PythonObject" />
+			<param index="0" name="callback" type="Callable" />
+			<param index="1" name="policy" type="int" enum="PythonBridge.QueuePolicy" default="0" />
+			<param index="2" name="capacity" type="int" default="64" />
+			<param index="3" name="copy_args" type="bool" default="false" />
+			<description>
+				Creates a Python function that queues positional arguments from any Python thread for [param callback] on the Godot main thread. Keep the bridge alive. Each function has its own bounded queue. With [param copy_args], Python uses copy.deepcopy before returning to the producer. Otherwise keep submitted objects unchanged until delivery. Returns null for invalid parameters. The Python function returns true when accepted.
+			</description>
+		</method>
 		<method name="evaluate">
 			<return type="String" />
 			<param index="0" name="expression" type="String" />
@@ -270,4 +280,18 @@
 			</description>
 		</method>
 	</methods>
+	<constants>
+		<constant name="QUEUE_ALL" value="0" enum="QueuePolicy">
+			Preserves order and raises Python BufferError if capacity is exhausted.
+		</constant>
+		<constant name="QUEUE_KEEP_LATEST" value="1" enum="QueuePolicy">
+			Keeps only the most recent pending notification, regardless of capacity.
+		</constant>
+		<constant name="QUEUE_DROP_OLDEST" value="2" enum="QueuePolicy">
+			Replaces the oldest pending notification when full.
+		</constant>
+		<constant name="QUEUE_DROP_NEWEST" value="3" enum="QueuePolicy">
+			Rejects new notifications and returns false to Python when full.
+		</constant>
+	</constants>
 </class>

@@ -2,6 +2,7 @@
 #include "python_buffer.hpp"
 #include "python_object.hpp"
 #include "godot_proxy.hpp"
+#include "python_deferred.hpp"
 
 #include <godot_cpp/godot.hpp>
 
@@ -14,6 +15,7 @@ void initialize_bridge(ModuleInitializationLevel level) {
         GDREGISTER_CLASS(PythonBuffer);
         GDREGISTER_ABSTRACT_CLASS(PythonObject);
         GDREGISTER_CLASS(PythonBridge);
+        GDREGISTER_INTERNAL_CLASS(PythonDeferred);
     }
 }
 

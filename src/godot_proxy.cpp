@@ -25,6 +25,10 @@ void GodotProxy::initialize() {
     main_thread = std::this_thread::get_id();
 }
 
+bool GodotProxy::is_main_thread() {
+    return std::this_thread::get_id() == main_thread;
+}
+
 // A connected signal retains the Python function until disconnected.
 class PythonCallback final : public CallableCustom {
     Ref<PythonObject> fn;

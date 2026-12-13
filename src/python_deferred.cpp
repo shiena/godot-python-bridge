@@ -1,0 +1,106 @@
+#include "python_deferred.hpp"
+#include "python_object.hpp"
+#include "gil.hpp"
+#include "godot_proxy.hpp"
+
+#include <godot_cpp/variant/callable_method_pointer.hpp>
+
+using namespace godot;
+
+namespace {
+constexpr const char *capsule_name = "python_bridge.deferred";
+void release_queue(PyObject *capsule) {
+    delete static_cast<Ref<PythonDeferred> *>(py::PyCapsule_GetPointer(capsule, capsule_name));
+}
+}
+
+PythonDeferred::~PythonDeferred() {
+    if (pending.empty()) return;
+    Gil gil;
+    for (auto *args : pending) py::Py_DecRef(args);
+}
+
+PyObject *PythonDeferred::function() {
+    auto *owner = new Ref<PythonDeferred>(this);
+    py::Owned capsule(py::PyCapsule_New(owner, capsule_name, release_queue));
+    if (!capsule) {
+        delete owner;
+        return nullptr;
+    }
+    static PyMethodDef method = {"post", enqueue, METH_VARARGS, nullptr};
+    return (py::PyCFunction_NewEx)(&method, capsule.get(), nullptr);
+}
+
+PyObject *PythonDeferred::enqueue(PyObject *self, PyObject *args) {
+    auto *owner = static_cast<Ref<PythonDeferred> *>(py::PyCapsule_GetPointer(self, capsule_name));
+    if (!owner) return nullptr;
+    auto *q = owner->ptr();
+    // A copy can execute Python and release the GIL. Check capacity afterwards.
+    py::Owned copy(q->copy_args ? py::PyImport_ImportModule("copy") : nullptr);
+    py::Owned deep(copy ? py::PyObject_GetAttrString(copy.get(), "deepcopy") : nullptr);
+    py::Owned snapshot(deep ? py::PyObject_CallFunctionObjArgs(deep.get(), args, nullptr) : nullptr);
+    if (q->copy_args && !snapshot) return nullptr;
+    PyObject *event = snapshot ? snapshot.get() : args;
+    PyObject *discard = nullptr;
+    if (q->pending.size() >= q->capacity) {
+        if (q->policy == PythonBridge::QUEUE_ALL) {
+            py::PyErr_SetString(*py::PyExc_BufferError, "Godot notification queue is full");
+            return nullptr;
+        }
+        if (q->policy == PythonBridge::QUEUE_DROP_NEWEST) return py::PyBool_FromLong(0);
+        discard = q->pending.front();
+        q->pending.pop_front();
+    }
+    const bool schedule = q->pending.empty() && !discard;
+    py::Py_IncRef(event);
+    q->pending.push_back(event);
+    if (schedule) callable_mp_static(&PythonDeferred::drain).call_deferred(*owner);
+    if (discard) py::Py_DecRef(discard);
+    return py::PyBool_FromLong(1);
+}
+
+void PythonDeferred::drain(Ref<PythonDeferred> queue) {
+    std::deque<PyObject *> events;
+    {
+        Gil gil;
+        events.swap(queue->pending);
+    }
+    Ref<PythonBridge> bridge(Object::cast_to<PythonBridge>(ObjectDB::get_instance(queue->bridge_id)));
+    for (auto *args : events) {
+        Variant params;
+        {
+            Gil gil;
+            py::Owned release(args);
+            if (bridge.is_null() || !queue->target.is_valid()) continue;
+            // Conversion must not acquire a busy session or overwrite a worker's error.
+            params = bridge->convert(args, 0);
+            if (py::PyErr_Occurred()) {
+                py::PyErr_Clear();
+                ERR_PRINT("Cannot convert deferred Python arguments");
+                continue;
+            }
+        }
+        queue->target.callv(params);
+    }
+}
+
+Ref<PythonObject> PythonBridge::deferred_callable(Callable callback, QueuePolicy policy,
+        int64_t capacity, bool copy_args) {
+    auto guard = enter();
+    if (!guard || !scope) return {};
+    clear_error();
+    if (!GodotProxy::is_main_thread() || !callback.is_valid() || capacity < 1 ||
+            policy < QUEUE_ALL || policy > QUEUE_DROP_NEWEST) {
+        error = "Expected a main-thread callback, valid queue policy and positive capacity";
+        return {};
+    }
+    Ref<PythonDeferred> queue;
+    queue.instantiate();
+    queue->bridge_id = get_instance_id();
+    queue->target = callback;
+    queue->capacity = policy == QUEUE_KEEP_LATEST ? 1 : size_t(capacity);
+    queue->policy = policy;
+    queue->copy_args = copy_args;
+    Gil gil;
+    return wrap(queue->function());
+}

@@ -261,10 +261,11 @@ bool PythonBridge::invoke(String function, Array args, Dictionary kwargs) {
     return true;
 }
 
-Ref<PythonBuffer> PythonBridge::buffer_from(PyObject *value, bool flat) {
+Ref<PythonBuffer> PythonBridge::buffer_from(PyObject *value, bool flat, bool report) {
     Py_buffer next{};
     if (py::PyObject_GetBuffer(value, &next, PyBUF_FORMAT | PyBUF_C_CONTIGUOUS) < 0) {
-        fail();
+        if (report) fail();
+        else py::PyErr_Clear();
         return {};
     }
 
@@ -276,6 +277,7 @@ Ref<PythonBuffer> PythonBridge::buffer_from(PyObject *value, bool flat) {
     const size_t widths[] = {1,1,2,2,4,4,sizeof(long),sizeof(long),8,8,4,8};
     if ((flat && next.ndim != 1) || !pos || next.itemsize != Py_ssize_t(widths[pos - types])) {
         py::PyBuffer_Release(&next);
+        if (!report) return {};
         error = "Expected a contiguous native numeric buffer";
         if (flat) error += " with one dimension";
         return {};
@@ -328,6 +330,12 @@ bool PythonBridge::remove_var(String name) {
 }
 
 void PythonBridge::_bind_methods() {
+    BIND_ENUM_CONSTANT(QUEUE_ALL);
+    BIND_ENUM_CONSTANT(QUEUE_KEEP_LATEST);
+    BIND_ENUM_CONSTANT(QUEUE_DROP_OLDEST);
+    BIND_ENUM_CONSTANT(QUEUE_DROP_NEWEST);
+    ClassDB::bind_method(D_METHOD("deferred_callable", "callback", "policy", "capacity", "copy_args"),
+            &PythonBridge::deferred_callable, DEFVAL(QUEUE_ALL), DEFVAL(64), DEFVAL(false));
     ClassDB::bind_method(D_METHOD("is_initialized"), &PythonBridge::is_initialized);
     ClassDB::bind_method(D_METHOD("python_version"), &PythonBridge::python_version);
     ClassDB::bind_method(D_METHOD("python_home"), &PythonBridge::python_home);
