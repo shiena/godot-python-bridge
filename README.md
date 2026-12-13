@@ -286,6 +286,21 @@ Set the fourth argument to `true` to pass the `job` keyword. Progress values ran
 
 Arrays and dictionaries are duplicated at submission. Keep shared Python objects and buffers unchanged until completion. Do not pass scene objects, signals or Godot callables. See [job tests](demo/jobs.gd).
 
+### Limit waiting jobs and inspect resource usage
+
+By default a bridge accepts 64 waiting jobs plus one dispatched job. Set both properties on the main thread before queueing. Set `max_pending_jobs` to 0 to restore unlimited queuing. `QUEUE_KEEP_LATEST` always retains at most one waiting job.
+
+```gdscript
+py.max_pending_jobs = 4
+py.job_queue_policy = PythonBridge.QUEUE_DROP_OLDEST
+print(py.pending_job_count(), py.dropped_job_count(), py.is_busy())
+print(py.memory_stats())
+```
+
+At capacity, `QUEUE_ALL` returns a failed job. `QUEUE_DROP_NEWEST` rejects the new job. The other drop policies displace waiting jobs. Dropped jobs still emit `completed` and report `is_dropped()`. Check `is_completed()` before awaiting a job that may already have finished.
+
+`memory_stats()` samples per-bridge wrapper counts, retained buffer bytes, and queue counters. Two views of the same memory count twice. Use `clear_buffer()` to release the current view and `clear_scope()` to replace the namespace. Other handles remain valid. `collect_garbage()` runs cyclic garbage collection across the shared interpreter and can cause pauses.
+
 ## Group calls under one GIL scope
 
 `with_gil()` runs a zero-argument `Callable` synchronously on the calling thread and returns its result. Only the outermost scope on that thread acquires and releases the GIL. Individual calls acquire it automatically.

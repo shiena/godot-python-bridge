@@ -45,6 +45,12 @@
 				Returns true after the main thread has received the outcome, including cancellation.
 			</description>
 		</method>
+		<method name="is_dropped" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true if the queue rejected or displaced this job. An explicit cancel request does not count as a drop.
+			</description>
+		</method>
 		<method name="is_running" qualifiers="const">
 			<return type="bool" />
 			<description>

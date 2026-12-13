@@ -57,6 +57,7 @@ void PythonJob::_bind_methods() {
     ClassDB::bind_method(D_METHOD("error_message"), &PythonJob::error_message);
     ClassDB::bind_method(D_METHOD("elapsed_time"), &PythonJob::elapsed_time);
     ClassDB::bind_method(D_METHOD("cancel"), &PythonJob::cancel);
+    ClassDB::bind_method(D_METHOD("is_dropped"), &PythonJob::is_dropped);
     ADD_SIGNAL(MethodInfo("completed"));
     ADD_SIGNAL(MethodInfo("progress_changed", PropertyInfo(Variant::FLOAT, "progress")));
 }
@@ -203,12 +204,50 @@ void PythonJob::shutdown() {
     queues.clear();
 }
 
+void PythonBridge::set_max_pending_jobs(int64_t limit) {
+    ERR_FAIL_COND(!GodotProxy::is_main_thread() || limit < 0);
+    ERR_FAIL_COND_MSG(pending_job_count() != 0, "Configure limits before queueing jobs");
+    job_limit = limit;
+}
+
+void PythonBridge::set_job_queue_policy(QueuePolicy policy) {
+    ERR_FAIL_COND(!GodotProxy::is_main_thread() || policy < QUEUE_ALL || policy > QUEUE_DROP_NEWEST);
+    ERR_FAIL_COND_MSG(pending_job_count() != 0, "Configure the policy before queueing jobs");
+    job_policy = policy;
+}
+
+void PythonJob::drop(bool reject) {
+    dropped = true;
+    control->closed = true;
+    if (!reject) control->cancelled = true;
+    error = reject ? "Python job queue is full" : "Dropped by Python job queue policy";
+    ++bridge->stats->dropped_jobs;
+    // Release large inputs immediately. Deliver completion after callers can connect.
+    args.clear();
+    kwargs.clear();
+    bridge.unref();
+    callable_mp_static(&PythonJob::finish_drop).call_deferred(Ref<PythonJob>(this));
+}
+
+void PythonJob::finish_drop(Ref<PythonJob> job) {
+    job->seconds = job->elapsed_time();
+    job->completed = true;
+    job->emit_signal("completed");
+}
+
 Ref<PythonJob> PythonBridge::call_async(String function, Array args, Dictionary kwargs, bool with_context) {
     if (stopping || !GodotProxy::is_main_thread()) return {};
     Ref<PythonJob> job;
     job.instantiate();
     job->control->id = job->get_instance_id();
     job->bridge = Ref<PythonBridge>(this);
+    auto &queue = queues[get_instance_id()];
+    const int64_t capacity = job_policy == QUEUE_KEEP_LATEST ? 1 : job_limit;
+    const bool full = capacity && pending_job_count() >= capacity;
+    if (full && (job_policy == QUEUE_ALL || job_policy == QUEUE_DROP_NEWEST)) {
+        job->drop(job_policy == QUEUE_ALL);
+        return job;
+    }
     job->function = function;
     if (with_context && kwargs.has("job")) {
         job->error = "The job keyword is reserved for the job context";
@@ -219,9 +258,16 @@ Ref<PythonJob> PythonBridge::call_async(String function, Array args, Dictionary 
         job->kwargs = kwargs.duplicate(true);
         job->with_context = with_context;
     }
-    auto &queue = queues[get_instance_id()];
-    ++stats->pending_jobs;
+    Ref<PythonJob> displaced;
+    if (full) {
+        // The front job has already been dispatched, even before its worker starts.
+        displaced = queue[1];
+        queue.erase(queue.begin() + 1);
+    } else {
+        ++stats->pending_jobs;
+    }
     queue.push_back(job);
     if (queue.size() == 1) job->start();
+    if (displaced.is_valid()) displaced->drop(false);
     return job;
 }

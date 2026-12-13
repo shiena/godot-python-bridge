@@ -339,6 +339,17 @@ void PythonBridge::_bind_methods() {
     ClassDB::bind_method(D_METHOD("collect_garbage"), &PythonBridge::collect_garbage);
     ClassDB::bind_method(D_METHOD("call_async", "function", "args", "kwargs", "with_context"),
             &PythonBridge::call_async, DEFVAL(Array()), DEFVAL(Dictionary()), DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("pending_job_count"), &PythonBridge::pending_job_count);
+    ClassDB::bind_method(D_METHOD("dropped_job_count"), &PythonBridge::dropped_job_count);
+    ClassDB::bind_method(D_METHOD("is_busy"), &PythonBridge::is_busy);
+    ClassDB::bind_method(D_METHOD("set_max_pending_jobs", "limit"), &PythonBridge::set_max_pending_jobs);
+    ClassDB::bind_method(D_METHOD("get_max_pending_jobs"), &PythonBridge::get_max_pending_jobs);
+    ClassDB::bind_method(D_METHOD("set_job_queue_policy", "policy"), &PythonBridge::set_job_queue_policy);
+    ClassDB::bind_method(D_METHOD("get_job_queue_policy"), &PythonBridge::get_job_queue_policy);
+    ADD_PROPERTY(PropertyInfo(Variant::INT, "max_pending_jobs", PROPERTY_HINT_RANGE, "0,65536,1,or_greater"),
+            "set_max_pending_jobs", "get_max_pending_jobs");
+    ADD_PROPERTY(PropertyInfo(Variant::INT, "job_queue_policy", PROPERTY_HINT_ENUM, "All,Keep Latest,Drop Oldest,Drop Newest"),
+            "set_job_queue_policy", "get_job_queue_policy");
     BIND_ENUM_CONSTANT(QUEUE_ALL);
     BIND_ENUM_CONSTANT(QUEUE_KEEP_LATEST);
     BIND_ENUM_CONSTANT(QUEUE_DROP_OLDEST);
@@ -424,6 +435,7 @@ Dictionary PythonBridge::memory_stats() const {
     result["live_objects"] = stats->objects.load();
     result["live_buffers"] = stats->buffers.load();
     result["retained_buffer_bytes"] = stats->bytes.load();
+    result["dropped_jobs"] = dropped_job_count();
     result["pending_jobs"] = stats->pending_jobs.load();
     result["active_jobs"] = stats->active_jobs.load();
     result["pending_notifications"] = stats->pending_notifications.load();

@@ -32,6 +32,9 @@ class PythonJob : public godot::RefCounted {
     godot::String error;
 
     PyObject *make_context();
+    bool dropped = false;
+    void drop(bool reject);
+    static void finish_drop(godot::Ref<PythonJob> job);
     void start();
     void execute();
     static void run(void *job);
@@ -42,6 +45,7 @@ protected:
     static void _bind_methods();
 
 public:
+    bool is_dropped() const { return dropped; }
     bool is_running() const { return running.load(); }
     bool is_completed() const { return completed.load(); }
     bool is_cancelled() const { return control->cancelled.load(); }

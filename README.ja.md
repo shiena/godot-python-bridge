@@ -288,6 +288,21 @@ else:
 
 配列と辞書は登録時に複製します。共有するPythonオブジェクトとバッファは完了まで変更しないでください。シーンのオブジェクト、シグナル、GodotのCallableは渡せません。[ジョブのテスト](demo/jobs.gd)も参照してください。
 
+### ジョブの待ち件数を制限してリソースを確認する
+
+既定では実行枠1件に加え、64件まで待機できます。投入前にメインスレッドで設定します。`max_pending_jobs`を0にすると従来どおり無制限です。`QUEUE_KEEP_LATEST`は設定値にかかわらず最新の待機ジョブ1件だけを残します。
+
+```gdscript
+py.max_pending_jobs = 4
+py.job_queue_policy = PythonBridge.QUEUE_DROP_OLDEST
+print(py.pending_job_count(), py.dropped_job_count(), py.is_busy())
+print(py.memory_stats())
+```
+
+上限に達すると、`QUEUE_ALL`は失敗したジョブを返します。`QUEUE_DROP_NEWEST`は新しいジョブを破棄し、`QUEUE_DROP_OLDEST`は最古の待機ジョブを破棄します。破棄されたジョブも`completed`を通知し、`is_dropped()`が真になります。後から待つ場合は、先に`is_completed()`を確認してください。
+
+`memory_stats()`はブリッジごとのラッパー数、保持バイト数、待機数、破棄数を返します。同じ領域のビューが2つあれば2回分を数えます。`clear_buffer()`で現在のバッファへの参照を外し、`clear_scope()`で名前空間を置き換えます。別途保持した参照は有効です。`collect_garbage()`は共有インタープリター全体の循環参照を回収するため、処理が一時停止する場合があります。
+
 ## GILの取得をまとめる
 
 `with_gil()`は引数のない`Callable`を呼び出し元のスレッドで同期実行し、結果を返します。同じスレッドで入れ子にすると、最も外側のスコープだけがGILを取得・解放します。単発の呼び出しでは自動で取得します。

@@ -49,6 +49,18 @@ protected:
 
 public:
     enum QueuePolicy { QUEUE_ALL, QUEUE_KEEP_LATEST, QUEUE_DROP_OLDEST, QUEUE_DROP_NEWEST };
+private:
+    int64_t job_limit = 64;
+    QueuePolicy job_policy = QUEUE_ALL;
+
+public:
+    void set_max_pending_jobs(int64_t limit);
+    int64_t get_max_pending_jobs() const { return job_limit; }
+    void set_job_queue_policy(QueuePolicy policy);
+    QueuePolicy get_job_queue_policy() const { return job_policy; }
+    int64_t pending_job_count() const { return stats->pending_jobs.load(); }
+    int64_t dropped_job_count() const { return stats->dropped_jobs.load(); }
+    bool is_busy() const { return stats->active_jobs.load() || pending_job_count(); }
     godot::Ref<PythonObject> deferred_callable(godot::Callable callback, QueuePolicy policy,
             int64_t capacity, bool copy_args);
     godot::Ref<PythonJob> call_async(godot::String function, godot::Array args,

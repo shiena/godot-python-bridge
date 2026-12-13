@@ -70,5 +70,41 @@ def fail():
 	var recovery := py.call_async("sum", [[1, 2, 3]])
 	await recovery.completed
 	assert(recovery.result().as_int() == 6)
+	await check_policies()
 	print("PASS asynchronous jobs, progress, cancellation and error recovery")
 	quit(0)
+
+func check_policies():
+	var expected := {
+		PythonBridge.QUEUE_ALL: [0, 1, 2],
+		PythonBridge.QUEUE_KEEP_LATEST: [0, 4],
+		PythonBridge.QUEUE_DROP_OLDEST: [0, 3, 4],
+		PythonBridge.QUEUE_DROP_NEWEST: [0, 1, 2],
+	}
+	for policy in expected:
+		var bridge := PythonBridge.new()
+		bridge.max_pending_jobs = 2
+		bridge.job_queue_policy = policy
+		assert(bridge.execute("received = []"))
+		var jobs: Array[PythonJob] = []
+		var completed_ids := []
+		for i in 5:
+			var item := bridge.call_async("received.append", [i])
+			item.completed.connect(func(): completed_ids.append(i), CONNECT_ONE_SHOT)
+			jobs.append(item)
+		assert(bridge.is_busy() and bridge.pending_job_count() == expected[policy].size() - 1)
+		assert(bridge.dropped_job_count() == 5 - expected[policy].size())
+		for i in jobs.size():
+			var job := jobs[i]
+			if not job.is_completed():
+				await job.completed
+			assert(job.is_dropped() == (i not in expected[policy]))
+			assert(job.is_success() == (i in expected[policy]))
+			if job.is_dropped():
+				assert(job.is_cancelled() == (policy != PythonBridge.QUEUE_ALL))
+				assert(job.result() == null and not job.error_message().is_empty())
+		completed_ids.sort()
+		assert(completed_ids == [0, 1, 2, 3, 4])
+		assert(bridge.get_var("received").as_array() == expected[policy])
+		assert(not bridge.is_busy() and bridge.memory_stats().pending_jobs == 0)
+	print("PASS bounded job policies and completion delivery")

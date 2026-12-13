@@ -126,6 +126,12 @@
 				Creates a Python function that queues positional arguments from any Python thread for [param callback] on the Godot main thread. Keep the bridge alive. Each function has its own bounded queue. With [param copy_args], Python uses copy.deepcopy before returning to the producer. Otherwise keep submitted objects unchanged until delivery. Returns null for invalid parameters. The Python function returns true when accepted.
 			</description>
 		</method>
+		<method name="dropped_job_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the cumulative number of jobs rejected or replaced by the queue policy.
+			</description>
+		</method>
 		<method name="evaluate">
 			<return type="String" />
 			<param index="0" name="expression" type="String" />
@@ -175,6 +181,12 @@
 				Imports the Python module named by [param name] and returns it as a [PythonObject], or [code]null[/code] on failure. Use [method PythonObject.get_attr] on the returned module. To bind a name in the bridge's namespace, use [method execute] with an import statement.
 			</description>
 		</method>
+		<method name="is_busy" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true while this bridge has a dispatched or queued asynchronous job.
+			</description>
+		</method>
 		<method name="is_initialized" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -202,7 +214,7 @@
 		<method name="memory_stats" qualifiers="const">
 			<return type="Dictionary" />
 			<description>
-				Returns per-bridge counts for live PythonObject and PythonBuffer wrappers, retained_buffer_bytes, pending_jobs, active_jobs, pending_notifications, dropped_notifications (capacity) and undeliverable_notifications. Shared storage counts once per view. Counters are sampled independently and do not measure process RSS.
+				Returns per-bridge counts for live PythonObject and PythonBuffer wrappers, retained_buffer_bytes, pending_jobs, active_jobs, dropped_jobs, pending_notifications, dropped_notifications (capacity) and undeliverable_notifications. Shared storage counts once per view. Counters are sampled independently and do not measure process RSS.
 			</description>
 		</method>
 		<method name="module_version">
@@ -210,6 +222,12 @@
 			<param index="0" name="name" type="String" />
 			<description>
 				Imports [param name] and reads __version__, falling back to distribution metadata. Returns an empty string on failure.
+			</description>
+		</method>
+		<method name="pending_job_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of jobs waiting for dispatch on this bridge.
 			</description>
 		</method>
 		<method name="platform" qualifiers="const">
@@ -314,6 +332,14 @@
 			</description>
 		</method>
 	</methods>
+	<members>
+		<member name="job_queue_policy" type="int" setter="set_job_queue_policy" getter="get_job_queue_policy" enum="PythonBridge.QueuePolicy" default="0">
+			QUEUE_ALL rejects overflow with a failed job. QUEUE_KEEP_LATEST retains only one waiting job. The drop policies cancel displaced jobs. All returned jobs signal completion. Set on the main thread before queueing.
+		</member>
+		<member name="max_pending_jobs" type="int" setter="set_max_pending_jobs" getter="get_max_pending_jobs" default="64">
+			Maximum waiting jobs, excluding the dispatched job. Zero allows unlimited waiting jobs. Set on the main thread before queueing.
+		</member>
+	</members>
 	<constants>
 		<constant name="QUEUE_ALL" value="0" enum="QueuePolicy">
 			Preserves order and raises Python BufferError if capacity is exhausted.
