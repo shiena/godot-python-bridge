@@ -12,7 +12,7 @@ projectdir = "demo"
 local_env = Environment(tools=["default"], PLATFORM="")
 customs = [File("custom.py").abspath]
 opts = Variables(customs, ARGUMENTS)
-opts.Add("python", "Target CPython executable (Windows x64)", "python")
+opts.Add("python", "CPython build executable (Windows x64)", "python")
 opts.Update(local_env)
 Help(opts.GenerateHelpText(local_env))
 python = local_env["python"]
@@ -22,23 +22,21 @@ probe = """
 import sys, sysconfig
 if sys.implementation.name != 'cpython' or sysconfig.get_platform() != 'win-amd64':
     sys.exit('Expected Windows x64 CPython')
+if not (3, 11) <= sys.version_info[:2] < (4, 0):
+    sys.exit('Expected CPython 3.11 or later in the 3.x series')
 if sysconfig.get_config_var('Py_GIL_DISABLED') or hasattr(sys, 'gettotalrefcount'):
     sys.exit('Use a standard release build of CPython')
 print(sys.base_prefix)
-print('python%d%d' % sys.version_info[:2])
 """
 try:
-    prefix, abi = subprocess.check_output([python, "-I", "-c", probe], text=True).splitlines()
+    prefix = subprocess.check_output([python, "-I", "-c", probe], text=True).strip()
 except (OSError, subprocess.CalledProcessError) as error:
     Exit(f"Cannot query CPython: {error}")
 
 root = Path(prefix)
-lib = root / "libs" / (abi + ".lib")
-dll = root / (abi + ".dll")
-for path in (root / "include" / "Python.h", lib, dll):
-    if not path.is_file():
-        Exit(f"Missing CPython development file: {path}")
-print(f"PythonBridge: {abi} from {root}")
+if not (root / "include" / "Python.h").is_file():
+    Exit(f"Missing CPython headers under {root}")
+print(f"PythonBridge: Stable ABI 3.11, headers from {root}")
 
 ARGUMENTS.setdefault("platform", "windows")
 ARGUMENTS.setdefault("arch", "x86_64")
@@ -48,7 +46,8 @@ ARGUMENTS.setdefault("api_version", "4.3")
 ARGUMENTS.setdefault("build_profile", File("build_profile.json").abspath)
 env = local_env.Clone()
 env = SConscript("godot-cpp/SConstruct", {"env": env, "customs": customs})
-env.Append(CPPPATH=["src/", str(root / "include")], LIBS=[File(str(lib))])
+env.Append(CPPDEFINES=[("Py_LIMITED_API", "0x030B0000")],
+           CPPPATH=["src/", str(root / "include")])
 sources = Glob("src/*.cpp")
 
 suffix = env["suffix"].replace(".dev", "").replace(".universal", "")
@@ -58,5 +57,4 @@ library = env.SharedLibrary("bin/{}/{}".format(env["platform"], filename), sourc
 # Keep the path in the .gdextension manifest independent of the build target.
 out = f"{projectdir}/addons/{libname}/bin"
 bridge = env.InstallAs(f"{out}/{libname}.dll", library[0])
-runtime = env.Install(out, File(str(dll)))
-Default(library, bridge, runtime)
+Default(library, bridge)

@@ -4,6 +4,8 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_int64_array.hpp>
 #include <mutex>
 
 class PythonBuffer : public godot::RefCounted {
@@ -18,6 +20,9 @@ protected:
     static void _bind_methods();
 
 public:
+    godot::PackedByteArray copy_bytes() const;
+    godot::PackedInt64Array shape() const;
+    int64_t ndim() const { return view.ndim; }
     godot::PackedFloat32Array copy_float32() const;
     ~PythonBuffer();
     int64_t count() const;

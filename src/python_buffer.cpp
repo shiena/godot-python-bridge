@@ -14,7 +14,25 @@ double PythonBuffer::load_number(int64_t i) const {
     return static_cast<double>(value);
 }
 
+PackedByteArray PythonBuffer::copy_bytes() const {
+    PackedByteArray result;
+    if (!view.len || result.resize(view.len) != OK) return result;
+    Gil lock;
+    std::lock_guard guard(data_mutex);
+    std::memcpy(result.ptrw(), view.buf, view.len);
+    return result;
+}
+
+PackedInt64Array PythonBuffer::shape() const {
+    PackedInt64Array dims;
+    for (int i = 0; i < view.ndim; ++i) dims.push_back(view.shape ? view.shape[i] : count());
+    return dims;
+}
+
 void PythonBuffer::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("copy_bytes"), &PythonBuffer::copy_bytes);
+    ClassDB::bind_method(D_METHOD("ndim"), &PythonBuffer::ndim);
+    ClassDB::bind_method(D_METHOD("shape"), &PythonBuffer::shape);
     ClassDB::bind_method(D_METHOD("copy_float32"), &PythonBuffer::copy_float32);
     ClassDB::bind_method(D_METHOD("count"), &PythonBuffer::count);
     ClassDB::bind_method(D_METHOD("buffer_format"), &PythonBuffer::buffer_format);
@@ -39,7 +57,7 @@ PackedFloat32Array PythonBuffer::copy_float32() const {
 PythonBuffer::~PythonBuffer() {
     if (view.obj) {
         Gil lock;
-        PyBuffer_Release(&view);
+        py::PyBuffer_Release(&view);
     }
 }
 

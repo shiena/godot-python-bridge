@@ -1,5 +1,6 @@
 #include "python_bridge.hpp"
 #include "python_buffer.hpp"
+#include "python_object.hpp"
 
 #include <godot_cpp/godot.hpp>
 
@@ -8,6 +9,7 @@ using namespace godot;
 void initialize_bridge(ModuleInitializationLevel level) {
     if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
         GDREGISTER_CLASS(PythonBuffer);
+        GDREGISTER_ABSTRACT_CLASS(PythonObject);
         GDREGISTER_CLASS(PythonBridge);
     }
 }

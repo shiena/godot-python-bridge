@@ -1,5 +1,6 @@
 #include "python_bridge.hpp"
 #include "gil.hpp"
+#include "python_object.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <cmath>
@@ -22,92 +23,202 @@ void PythonBridge::publish(Py_buffer &next) {
     current = buffer;
 }
 
+void PythonBridge::clear_error() {
+    error = "";
+    traceback = "";
+}
+
+String PythonBridge::last_traceback() const {
+    auto guard = enter();
+    if (!guard) return "Bridge busy in another GIL scope";
+    return traceback.is_empty() ? error : traceback;
+}
+
 bool PythonBridge::fail() {
-    PyObject *exc = PyErr_GetRaisedException();
-    PyObject *msg = exc ? PyObject_Str(exc) : nullptr;
-    const char *s = msg ? PyUnicode_AsUTF8(msg) : nullptr;
+    PyObject *type, *exc, *traceback;
+    py::PyErr_Fetch(&type, &exc, &traceback);
+    if (type) py::PyErr_NormalizeException(&type, &exc, &traceback);
+    this->traceback = "";
+    if (type && exc) {
+        py::Owned module(py::PyImport_ImportModule("traceback"));
+        py::Owned format(module ? py::PyObject_GetAttrString(module.get(), "format_exception") : nullptr);
+        py::Owned none(py::Py_BuildValue(""));
+        py::Owned lines(format && none ? py::PyObject_CallFunctionObjArgs(format.get(), type, exc,
+                traceback ? traceback : none.get(), nullptr) : nullptr);
+        py::Owned sep(lines ? py::PyUnicode_FromStringAndSize("", 0) : nullptr);
+        py::Owned text(sep ? py::PyUnicode_Join(sep.get(), lines.get()) : nullptr);
+        const char *utf8 = text ? py::PyUnicode_AsUTF8AndSize(text.get(), nullptr) : nullptr;
+        if (utf8) this->traceback = String::utf8(utf8);
+        py::PyErr_Clear();
+    }
+    py::Py_DecRef(type);
+    py::Py_DecRef(traceback);
+    PyObject *msg = exc ? py::PyObject_Str(exc) : nullptr;
+    const char *s = msg ? py::PyUnicode_AsUTF8AndSize(msg, nullptr) : nullptr;
     error = s ? String::utf8(s) : String("Python error");
-    Py_XDECREF(msg);
-    Py_XDECREF(exc);
-    PyErr_Clear();
+    py::Py_DecRef(msg);
+    py::Py_DecRef(exc);
+    py::PyErr_Clear();
     return false;
 }
 
 PyObject *PythonBridge::run(String code, int mode) {
-    error = "";
+    clear_error();
     if (code.is_empty() && mode == Py_eval_input) {
-        PyErr_SetString(PyExc_ValueError, "Empty expression");
+        py::PyErr_SetString(*py::PyExc_ValueError, "Empty expression");
         return nullptr;
     }
-    return PyRun_String(code.utf8().get_data(), mode, scope, scope);
+    PyObject *compiled = py::Py_CompileString(code.utf8().get_data(), "<string>", mode);
+    if (!compiled) return nullptr;
+    PyObject *result = py::PyEval_EvalCode(compiled, scope, scope);
+    py::Py_DecRef(compiled);
+    return result;
 }
 
 PyObject *PythonBridge::argument(const Variant &v, int depth) {
     if (depth > 32) {
-        PyErr_SetString(PyExc_ValueError, "Nested argument exceeds depth limit");
+        py::PyErr_SetString(*py::PyExc_ValueError, "Nested argument exceeds depth limit");
         return nullptr;
     }
     switch (v.get_type()) {
-        case Variant::NIL: Py_RETURN_NONE;
+        case Variant::NIL: return py::Py_BuildValue("");
         case Variant::OBJECT: {
+            auto *object = Object::cast_to<PythonObject>(static_cast<Object *>(v));
+            if (object && object->value) {
+                py::Py_IncRef(object->value);
+                return object->value;
+            }
             auto *buffer = Object::cast_to<PythonBuffer>(static_cast<Object *>(v));
-            if (buffer && buffer->view.obj) return Py_NewRef(buffer->view.obj);
-            PyErr_SetString(PyExc_TypeError, "Expected an initialized PythonBuffer");
+            if (buffer && buffer->view.obj) {
+                py::Py_IncRef(buffer->view.obj);
+                return buffer->view.obj;
+            }
+            py::PyErr_SetString(*py::PyExc_TypeError, "Expected a PythonObject or PythonBuffer");
             return nullptr;
         }
-        case Variant::BOOL: return PyBool_FromLong(bool(v));
-        case Variant::INT: return PyLong_FromLongLong(int64_t(v));
-        case Variant::FLOAT: return PyFloat_FromDouble(double(v));
+        case Variant::BOOL: return py::PyBool_FromLong(bool(v));
+        case Variant::INT: return py::PyLong_FromLongLong(int64_t(v));
+        case Variant::FLOAT: return py::PyFloat_FromDouble(double(v));
         case Variant::STRING: {
             auto bytes = String(v).utf8();
-            return PyUnicode_FromStringAndSize(bytes.get_data(), bytes.length());
+            return py::PyUnicode_FromStringAndSize(bytes.get_data(), bytes.length());
+        }
+        case Variant::DICTIONARY: {
+            Dictionary dict = v;
+            py::Owned result(py::PyDict_New());
+            if (!result) return nullptr;
+            Array keys = dict.keys();
+            for (int i = 0; i < keys.size(); ++i) {
+                py::Owned key(argument(keys[i], depth + 1));
+                if (!key) return nullptr;
+                py::Owned item(argument(dict[keys[i]], depth + 1));
+                if (!item || py::PyDict_SetItem(result.get(), key.get(), item.get()) < 0) return nullptr;
+            }
+            return result.release();
         }
         case Variant::ARRAY: {
             Array a = v;
-            PyObject *list = PyList_New(a.size());
+            PyObject *list = py::PyList_New(a.size());
             if (!list) return nullptr;
             for (int i = 0; i < a.size(); ++i) {
                 PyObject *item = argument(a[i], depth + 1);
-                if (!item) {
-                    Py_DECREF(list);
+                if (!item || py::PyList_SetItem(list, i, item) < 0) {
+                    py::Py_DecRef(list);
                     return nullptr;
                 }
-                PyList_SET_ITEM(list, i, item);
             }
             return list;
         }
         default:
-            PyErr_SetString(PyExc_TypeError, "Unsupported GDScript argument");
+            py::PyErr_SetString(*py::PyExc_TypeError, "Unsupported GDScript argument");
             return nullptr;
     }
 }
 
-bool PythonBridge::invoke(String function, Array args) {
-    Gil lock;
-    PyObject *fn = run(function, Py_eval_input);
-    if (!fn) return fail();
-    PyObject *tuple = PyTuple_New(args.size());
-    if (!tuple) {
-        Py_DECREF(fn);
-        return fail();
+Ref<PythonObject> PythonBridge::wrap(PyObject *owned) {
+    if (!owned) {
+        fail();
+        return {};
     }
+    Ref<PythonObject> result;
+    result.instantiate();
+    result->bridge = Ref<PythonBridge>(this);
+    result->value = owned;
+    return result;
+}
+
+Ref<PythonObject> PythonBridge::import_module(String name) {
+    auto guard = enter();
+    if (!guard || !scope) return {};
+    Gil lock;
+    clear_error();
+    return wrap(py::PyImport_ImportModule(name.utf8().get_data()));
+}
+
+Ref<PythonObject> PythonBridge::create_scope(Dictionary values) {
+    auto guard = enter();
+    if (!guard || !scope) return {};
+    Gil lock;
+    clear_error();
+    py::Owned types(py::PyImport_ImportModule("types"));
+    py::Owned constructor(types ? py::PyObject_GetAttrString(types.get(), "SimpleNamespace") : nullptr);
+    py::Owned result(constructor ? py::PyObject_CallObject(constructor.get(), nullptr) : nullptr);
+    if (!result) return wrap(nullptr);
+    Array keys = values.keys();
+    for (int i = 0; i < keys.size(); ++i) {
+        if (keys[i].get_type() != Variant::STRING && keys[i].get_type() != Variant::STRING_NAME) {
+            error = "Scope keys must be strings";
+            return {};
+        }
+        py::Owned item(argument(values[keys[i]]));
+        if (!item || py::PyObject_SetAttrString(result.get(), String(keys[i]).utf8().get_data(), item.get()) < 0)
+            return wrap(nullptr);
+    }
+    return wrap(result.release());
+}
+
+Ref<PythonObject> PythonBridge::evaluate_object(String expression) {
+    auto guard = enter();
+    if (!guard || !scope) return {};
+    Gil lock;
+    return wrap(run(expression, Py_eval_input));
+}
+
+PyObject *PythonBridge::call(PyObject *fn, const Array &args) {
+    py::Owned tuple(py::PyTuple_New(args.size()));
+    if (!tuple) return nullptr;
     for (int i = 0; i < args.size(); ++i) {
         PyObject *item = argument(args[i]);
-        if (!item) {
-            Py_DECREF(tuple);
-            Py_DECREF(fn);
-            return fail();
-        }
-        PyTuple_SET_ITEM(tuple, i, item);
+        if (!item || py::PyTuple_SetItem(tuple.get(), i, item) < 0) return nullptr;
     }
-    PyObject *result = PyObject_CallObject(fn, tuple);
-    Py_DECREF(tuple);
-    Py_DECREF(fn);
+    return py::PyObject_CallObject(fn, tuple.get());
+}
+
+Ref<PythonObject> PythonBridge::call_object(String function, Array args) {
+    auto guard = enter();
+    if (!guard || !scope) return {};
+    Gil lock;
+    py::Owned fn(run(function, Py_eval_input));
+    return wrap(fn ? call(fn.get(), args) : nullptr);
+}
+
+bool PythonBridge::invoke(String function, Array args) {
+    Gil lock;
+    py::Owned fn(run(function, Py_eval_input));
+    py::Owned result(fn ? call(fn.get(), args) : nullptr);
     if (!result) return fail();
+    auto buffer = buffer_from(result.get(), true);
+    if (buffer.is_null()) return false;
+    current = buffer;
+    return true;
+}
+
+Ref<PythonBuffer> PythonBridge::buffer_from(PyObject *value, bool flat) {
     Py_buffer next{};
-    int status = PyObject_GetBuffer(result, &next, PyBUF_FORMAT | PyBUF_C_CONTIGUOUS);
-    Py_DECREF(result);
-    if (status < 0) return fail();
+    if (py::PyObject_GetBuffer(value, &next, PyBUF_FORMAT | PyBUF_C_CONTIGUOUS) < 0) {
+        fail();
+        return {};
+    }
 
     // Accept only native numeric formats with a matching byte width.
     const char *fmt = next.format;
@@ -115,16 +226,24 @@ bool PythonBridge::invoke(String function, Array args) {
     const char *types = "bBhHiIlLqQfd";
     const char *pos = fmt && fmt[0] && !fmt[1] ? std::strchr(types, fmt[0]) : nullptr;
     const size_t widths[] = {1,1,2,2,4,4,sizeof(long),sizeof(long),8,8,4,8};
-    if (next.ndim != 1 || !pos || next.itemsize != Py_ssize_t(widths[pos - types])) {
-        PyBuffer_Release(&next);
-        error = "Expected a flat contiguous native integer or float32/float64 buffer";
-        return false;
+    if ((flat && next.ndim != 1) || !pos || next.itemsize != Py_ssize_t(widths[pos - types])) {
+        py::PyBuffer_Release(&next);
+        error = "Expected a contiguous native numeric buffer";
+        if (flat) error += " with one dimension";
+        return {};
     }
-    publish(next);
-    return true;
+    Ref<PythonBuffer> buffer;
+    buffer.instantiate();
+    buffer->view = next;
+    return buffer;
 }
 
 void PythonBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("last_traceback"), &PythonBridge::last_traceback);
+    ClassDB::bind_method(D_METHOD("import_module", "name"), &PythonBridge::import_module);
+    ClassDB::bind_method(D_METHOD("create_scope", "values"), &PythonBridge::create_scope, DEFVAL(Dictionary()));
+    ClassDB::bind_method(D_METHOD("evaluate_object", "expression"), &PythonBridge::evaluate_object);
+    ClassDB::bind_method(D_METHOD("call_object", "function", "args"), &PythonBridge::call_object, DEFVAL(Array()));
     ClassDB::bind_method(D_METHOD("with_gil", "callback"), &PythonBridge::with_gil);
     ClassDB::bind_method(D_METHOD("call_buffer", "function", "args"), &PythonBridge::call_buffer);
     ClassDB::bind_method(D_METHOD("current_buffer"), &PythonBridge::current_buffer);
@@ -143,31 +262,31 @@ void PythonBridge::_bind_methods() {
 }
 
 PythonBridge::PythonBridge() {
-    static std::once_flag initialized;
-    std::call_once(initialized, [] {
-        if (!Py_IsInitialized()) {
-            Py_InitializeEx(0);
-            PyEval_SaveThread();
-        }
-    });
+    error = py::initialize();
+    if (!error.is_empty()) return;
     Gil lock;
-    scope = PyDict_New();
-    if (scope) PyDict_SetItemString(scope, "__builtins__", PyEval_GetBuiltins());
+    scope = py::PyDict_New();
+    if (!scope || py::PyDict_SetItemString(scope, "__builtins__", py::PyEval_GetBuiltins()) < 0) {
+        fail();
+        py::Py_DecRef(scope);
+        scope = nullptr;
+    }
 }
 
 PythonBridge::~PythonBridge() {
+    if (!scope) return;
     Gil lock;
-    Py_XDECREF(scope);
+    py::Py_DecRef(scope);
 }
 
 Variant PythonBridge::with_gil(Callable callback) {
     auto guard = enter();
-    if (!guard) return Variant();
+    if (!guard || !scope) return Variant();
     if (!callback.is_valid()) {
         error = "Invalid callback";
         return Variant();
     }
-    error = "";
+    clear_error();
     Gil lock;
     return callback.call();
 }
@@ -180,26 +299,26 @@ String PythonBridge::last_error() const {
 
 bool PythonBridge::execute(String code) {
     auto guard = enter();
-    if (!guard) return false;
+    if (!guard || !scope) return false;
     Gil lock;
     PyObject *result = run(code, Py_file_input);
     if (!result) return fail();
-    Py_DECREF(result);
+    py::Py_DecRef(result);
     return true;
 }
 
 String PythonBridge::evaluate(String expression) {
     auto guard = enter();
-    if (!guard) return {};
+    if (!guard || !scope) return {};
     Gil lock;
     PyObject *result = run(expression, Py_eval_input);
-    PyObject *msg = result ? PyObject_Str(result) : nullptr;
-    const char *s = msg ? PyUnicode_AsUTF8(msg) : nullptr;
+    PyObject *msg = result ? py::PyObject_Str(result) : nullptr;
+    const char *s = msg ? py::PyUnicode_AsUTF8AndSize(msg, nullptr) : nullptr;
     String value;
     if (s) value = String::utf8(s);
     else fail();
-    Py_XDECREF(msg);
-    Py_XDECREF(result);
+    py::Py_DecRef(msg);
+    py::Py_DecRef(result);
     return value;
 }
 
@@ -211,7 +330,7 @@ Ref<PythonBuffer> PythonBridge::current_buffer() const {
 
 Ref<PythonBuffer> PythonBridge::call_buffer(String function, Array args) {
     auto guard = enter();
-    if (!guard) return {};
+    if (!guard || !scope) return {};
     return invoke(function, args) ? current : Ref<PythonBuffer>();
 }
 
@@ -221,15 +340,15 @@ bool PythonBridge::call_array(String function, Array args) {
 
 bool PythonBridge::share(String expression) {
     auto guard = enter();
-    if (!guard) return false;
+    if (!guard || !scope) return false;
     Gil lock;
     PyObject *obj = run(expression, Py_eval_input);
     if (!obj) return fail();
     Py_buffer next{};
-    bool ok = PyByteArray_Check(obj) && PyObject_GetBuffer(obj, &next, PyBUF_WRITABLE) == 0;
-    Py_DECREF(obj);
+    bool ok = py::PyType_IsSubtype(Py_TYPE(obj), py::PyByteArray_Type) && py::PyObject_GetBuffer(obj, &next, PyBUF_WRITABLE) == 0;
+    py::Py_DecRef(obj);
     if (!ok) {
-        if (!PyErr_Occurred()) PyErr_SetString(PyExc_TypeError, "Expected bytearray");
+        if (!py::PyErr_Occurred()) py::PyErr_SetString(*py::PyExc_TypeError, "Expected bytearray");
         return fail();
     }
     publish(next);

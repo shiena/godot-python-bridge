@@ -1,0 +1,69 @@
+param([hashtable]$Embedded = @{}, [string[]]$Versions = @("3.11", "3.12", "3.13"), [string[]]$GodotVersions = @("4.3", "4.8"))
+$ErrorActionPreference = "Stop"
+$originalDll = $env:PYTHONNET_PYDLL
+$originalSearch = $env:PYTHONBRIDGE_PATH
+$originalHome = $env:PYTHONHOME
+$originalPackages = $env:PYTHONPATH
+Push-Location $PSScriptRoot
+try {
+    $dll = "demo/addons/python_bridge/bin/python_bridge.dll"
+    $hash = (Get-FileHash $dll).Hash
+    Write-Host "PythonBridge SHA256 $hash"
+    $editors = godothub --no-color versions | Out-String -Stream
+    foreach ($version in $Versions) {
+        $venv = ".venv/abi-$version"
+        uv venv --allow-existing --python $version $venv
+        if ($LASTEXITCODE) { throw "Cannot create $venv" }
+        $python = "$venv/Scripts/python.exe"
+        uv pip install --python $python numpy==2.3.5
+        if ($LASTEXITCODE) { throw "NumPy installation failed" }
+        $prefix = & $python -I -c "import sys; print(sys.base_prefix)"
+        if ($LASTEXITCODE) { throw "Cannot query $python" }
+        $env:PYTHONHOME = $prefix
+        $env:PYTHONPATH = (Resolve-Path "$venv/Lib/site-packages").Path
+        $tag = "python" + $version.Replace('.', '')
+        $project = if ($Embedded[$version]) { "bin/external-embed-$version" } else { "bin/external-$version" }
+        $addon = "$project/addons/python_bridge"
+        $bin = "$addon/bin"
+        New-Item -Type Directory -Path $bin -Force | Out-Null
+        Copy-Item demo/project.godot $project -Force
+        Copy-Item demo/addons/python_bridge/*.gdextension $addon -Force
+        Copy-Item $dll $bin -Force
+        if ($Embedded[$version]) {
+            $runtime = (Resolve-Path $Embedded[$version]).Path
+            $env:PYTHONNET_PYDLL = Join-Path $runtime "$tag.dll"
+            $env:PYTHONBRIDGE_PATH = $env:PYTHONPATH
+            $env:PYTHONHOME = $null
+            $env:PYTHONPATH = $null
+        } else {
+            $env:PYTHONNET_PYDLL = $null
+            $env:PYTHONBRIDGE_PATH = $null
+        }
+        # Register the extension directly for headless scripts without launching the editor.
+        New-Item -Type Directory -Path "$project/.godot" -Force | Out-Null
+        Set-Content "$project/.godot/extension_list.cfg" "res://addons/python_bridge/python_bridge.gdextension"
+        Copy-Item demo/*.gd $project -Force
+        foreach ($godot in $GodotVersions) {
+            $editor = $editors | ForEach-Object {
+                if ($_ -match "^\s*$([regex]::Escape($godot))-stable\s+(.+)\.exe$") { $Matches[1] + "_console.exe" }
+            }
+            if (!$editor) { throw "Missing Godot $godot stable in GodotHub" }
+            Write-Host "Godot $godot / CPython $version"
+            foreach ($script in "test.gd", "objects.gd", "threads.gd", "bench.gd") {
+                if ((Get-FileHash "$bin/python_bridge.dll").Hash -ne $hash) { throw "Bridge DLL changed" }
+                $output = & $editor --headless --path $project --script $script 2>&1 | Out-String -Stream
+                $output | Write-Output
+                if ($LASTEXITCODE -or $output -match "ERROR:|Assertion failed") { throw "$script failed" }
+                if ($script -eq "test.gd" -and !($output -like "CPython $version.*")) { throw "Wrong Python runtime" }
+            }
+        }
+        $env:PYTHONHOME = $originalHome
+        $env:PYTHONPATH = $originalPackages
+    }
+} finally {
+    $env:PYTHONNET_PYDLL = $originalDll
+    $env:PYTHONBRIDGE_PATH = $originalSearch
+    $env:PYTHONHOME = $originalHome
+    $env:PYTHONPATH = $originalPackages
+    Pop-Location
+}

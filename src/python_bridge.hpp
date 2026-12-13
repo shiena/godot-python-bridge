@@ -5,14 +5,24 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/variant.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 #include <mutex>
+
+class PythonObject;
 
 class PythonBridge : public godot::RefCounted {
     GDCLASS(PythonBridge, godot::RefCounted)
+    friend class PythonObject;
     PyObject *scope = nullptr;
     mutable std::recursive_mutex session;
     godot::Ref<PythonBuffer> current;
     godot::String error;
+    godot::String traceback;
+
+    void clear_error();
+    godot::Ref<PythonObject> wrap(PyObject *owned);
+    static PyObject *call(PyObject *fn, const godot::Array &args);
+    godot::Ref<PythonBuffer> buffer_from(PyObject *value, bool flat);
 
     std::unique_lock<std::recursive_mutex> enter() const;
     void publish(Py_buffer &next);
@@ -29,6 +39,11 @@ public:
     ~PythonBridge();
     godot::Variant with_gil(godot::Callable callback);
     godot::String last_error() const;
+    godot::String last_traceback() const;
+    godot::Ref<PythonObject> import_module(godot::String name);
+    godot::Ref<PythonObject> create_scope(godot::Dictionary values);
+    godot::Ref<PythonObject> evaluate_object(godot::String expression);
+    godot::Ref<PythonObject> call_object(godot::String function, godot::Array args);
     bool execute(godot::String code);
     godot::String evaluate(godot::String expression);
     godot::Ref<PythonBuffer> current_buffer() const;

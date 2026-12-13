@@ -1,0 +1,205 @@
+#include "python_object.hpp"
+#include "gil.hpp"
+
+#include <godot_cpp/core/class_db.hpp>
+
+using namespace godot;
+
+namespace {
+String string_value(PyObject *value) {
+    Py_ssize_t length = 0;
+    const char *data = py::PyUnicode_AsUTF8AndSize(value, &length);
+    return data ? String::utf8(data, length) : String();
+}
+
+bool instance(PyObject *obj, PyTypeObject *type) {
+    return py::PyType_IsSubtype(Py_TYPE(obj), type);
+}
+
+Variant convert(PyObject *obj, int depth) {
+    if (depth > 32) {
+        py::PyErr_SetString(*py::PyExc_ValueError, "Nested result exceeds depth limit");
+        return {};
+    }
+    if (instance(obj, py::PyBool_Type)) return py::PyObject_IsTrue(obj) == 1;
+    if (instance(obj, py::PyLong_Type)) return int64_t(py::PyLong_AsLongLong(obj));
+    if (instance(obj, py::PyFloat_Type)) return py::PyFloat_AsDouble(obj);
+    if (instance(obj, py::PyUnicode_Type)) return string_value(obj);
+    if (instance(obj, py::PyList_Type) || instance(obj, py::PyTuple_Type)) {
+        Array array;
+        Py_ssize_t size = py::PySequence_Size(obj);
+        if (size < 0) return {};
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            py::Owned item(py::PySequence_GetItem(obj, i));
+            if (!item) return {};
+            Variant element = convert(item.get(), depth + 1);
+            if (py::PyErr_Occurred()) return {};
+            array.push_back(element);
+        }
+        return array;
+    }
+    py::Owned none(py::Py_BuildValue(""));
+    if (obj != none.get()) py::PyErr_SetString(*py::PyExc_TypeError, "Unsupported array element");
+    return {};
+}
+}
+
+void PythonObject::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("get_attr", "name"), &PythonObject::get_attr);
+    ClassDB::bind_method(D_METHOD("set_attr", "name", "value"), &PythonObject::set_attr);
+    ClassDB::bind_method(D_METHOD("get_item", "key"), &PythonObject::get_item);
+    ClassDB::bind_method(D_METHOD("invoke", "args"), &PythonObject::invoke, DEFVAL(Array()));
+    ClassDB::bind_method(D_METHOD("invoke_captured", "args"), &PythonObject::invoke_captured, DEFVAL(Array()));
+    ClassDB::bind_method(D_METHOD("as_buffer"), &PythonObject::as_buffer);
+    ClassDB::bind_method(D_METHOD("as_int"), &PythonObject::as_int);
+    ClassDB::bind_method(D_METHOD("as_float"), &PythonObject::as_float);
+    ClassDB::bind_method(D_METHOD("as_bool"), &PythonObject::as_bool);
+    ClassDB::bind_method(D_METHOD("as_string"), &PythonObject::as_string);
+    ClassDB::bind_method(D_METHOD("as_array"), &PythonObject::as_array);
+    ClassDB::bind_method(D_METHOD("is_none"), &PythonObject::is_none);
+    ClassDB::bind_method(D_METHOD("type_name"), &PythonObject::type_name);
+}
+
+PythonObject::~PythonObject() {
+    if (!value) return;
+    Gil lock;
+    py::Py_DecRef(value);
+}
+
+template<class Result, class Operation>
+Result PythonObject::access(Operation operation) const {
+    if (!value) return {};
+    auto guard = bridge->enter();
+    if (!guard) return {};
+    Gil lock;
+    bridge->clear_error();
+    Result result = operation();
+    if (py::PyErr_Occurred()) {
+        bridge->fail();
+        return {};
+    }
+    return result;
+}
+
+Ref<PythonObject> PythonObject::get_attr(String name) const {
+    return access<Ref<PythonObject>>([&] {
+        return bridge->wrap(py::PyObject_GetAttrString(value, name.utf8().get_data()));
+    });
+}
+
+bool PythonObject::set_attr(String name, Variant item) {
+    return access<bool>([&] {
+        py::Owned arg(PythonBridge::argument(item));
+        return arg && py::PyObject_SetAttrString(value, name.utf8().get_data(), arg.get()) == 0;
+    });
+}
+
+Ref<PythonObject> PythonObject::get_item(Variant key) const {
+    return access<Ref<PythonObject>>([&] {
+        py::Owned arg(PythonBridge::argument(key));
+        return bridge->wrap(arg ? py::PyObject_GetItem(value, arg.get()) : nullptr);
+    });
+}
+
+Ref<PythonObject> PythonObject::invoke(Array args) const {
+    return access<Ref<PythonObject>>([&] { return bridge->wrap(PythonBridge::call(value, args)); });
+}
+
+Dictionary PythonObject::invoke_captured(Array args) const {
+    return access<Dictionary>([&] {
+        // sys.stdout and sys.stderr are shared even while Python releases the GIL.
+        static std::recursive_mutex capture_mutex;
+        std::unique_lock capture(capture_mutex, std::try_to_lock);
+        Dictionary output;
+        if (!capture) {
+            bridge->error = "Another thread is capturing Python output";
+            return output;
+        }
+        py::Owned io(py::PyImport_ImportModule("io"));
+        py::Owned factory(io ? py::PyObject_GetAttrString(io.get(), "StringIO") : nullptr);
+        if (!factory) return output;
+        py::Owned out(py::PyObject_CallObject(factory.get(), nullptr));
+        if (!out) return output;
+        py::Owned err(py::PyObject_CallObject(factory.get(), nullptr));
+        if (!err) return output;
+
+        auto retain_stream = [](const char *name) {
+            PyObject *stream = py::PySys_GetObject(name);
+            if (stream) py::Py_IncRef(stream);
+            return py::Owned(stream);
+        };
+        auto old_out = retain_stream("stdout");
+        auto old_err = retain_stream("stderr");
+        if (py::PySys_SetObject("stdout", out.get()) < 0) return output;
+        if (py::PySys_SetObject("stderr", err.get()) < 0) {
+            py::PySys_SetObject("stdout", old_out.get());
+            return output;
+        }
+        py::Owned result(PythonBridge::call(value, args));
+        if (!result) bridge->fail();
+        py::PySys_SetObject("stderr", old_err.get());
+        py::PySys_SetObject("stdout", old_out.get());
+
+        auto read_stream = [](PyObject *stream) {
+            py::Owned getter(py::PyObject_GetAttrString(stream, "getvalue"));
+            py::Owned text(getter ? py::PyObject_CallObject(getter.get(), nullptr) : nullptr);
+            if (!text) {
+                py::PyErr_Clear();
+                return String();
+            }
+            return string_value(text.get());
+        };
+        output["stdout"] = read_stream(out.get());
+        output["stderr"] = read_stream(err.get());
+        output["result"] = result ? bridge->wrap(result.release()) : Ref<PythonObject>();
+        return output;
+    });
+}
+
+Ref<PythonBuffer> PythonObject::as_buffer() const {
+    return access<Ref<PythonBuffer>>([&] { return bridge->buffer_from(value, false); });
+}
+
+int64_t PythonObject::as_int() const {
+    return access<int64_t>([&] { return py::PyLong_AsLongLong(value); });
+}
+
+double PythonObject::as_float() const {
+    return access<double>([&] { return py::PyFloat_AsDouble(value); });
+}
+
+bool PythonObject::as_bool() const {
+    return access<bool>([&] { return py::PyObject_IsTrue(value) == 1; });
+}
+
+String PythonObject::as_string() const {
+    return access<String>([&] {
+        py::Owned text(py::PyObject_Str(value));
+        return text ? string_value(text.get()) : String();
+    });
+}
+
+Array PythonObject::as_array() const {
+    return access<Array>([&] {
+        if (!instance(value, py::PyList_Type) && !instance(value, py::PyTuple_Type)) {
+            py::PyErr_SetString(*py::PyExc_TypeError, "Expected list or tuple");
+            return Array();
+        }
+        Variant converted = convert(value, 0);
+        return converted.get_type() == Variant::ARRAY ? Array(converted) : Array();
+    });
+}
+
+bool PythonObject::is_none() const {
+    return access<bool>([&] {
+        py::Owned none(py::Py_BuildValue(""));
+        return value == none.get();
+    });
+}
+
+String PythonObject::type_name() const {
+    return access<String>([&] {
+        py::Owned name(py::PyObject_GetAttrString(reinterpret_cast<PyObject *>(Py_TYPE(value)), "__name__"));
+        return name ? string_value(name.get()) : String();
+    });
+}

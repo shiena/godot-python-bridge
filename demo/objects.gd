@@ -1,0 +1,70 @@
+extends SceneTree
+
+func _initialize():
+	quit(1)
+	var py := PythonBridge.new()
+	var math_module := py.import_module("math")
+	assert(math_module != null, py.last_traceback())
+	assert(math_module.get_attr("sqrt").invoke([9]).as_float() == 3.0)
+	var args := py.create_scope({"value": 41, "name": "日本語", "extra": null})
+	assert(args.type_name() == "SimpleNamespace")
+	assert(args.get_attr("name").as_string() == "日本語")
+	assert(args.get_attr("extra").is_none())
+	assert(args.set_attr("value", 42))
+	assert(args.get_attr("value").as_int() == 42)
+	assert(py.create_scope().set_attr("flag", true))
+	assert(py.call_object("lambda d: d", [{"a": true}]).get_item("a").as_bool())
+	assert(py.evaluate_object("(1, [2.5, 'a', None])").as_array() == [1, [2.5, "a", null]])
+	assert(py.execute("""
+import numpy as np
+def process(args):
+    return (args, np.arange(6, dtype=np.uint8).reshape(2, 3), None)
+"""))
+	var result := py.call_object("process", [args])
+	assert(result.get_item(0).get_attr("value").as_int() == 42)
+	assert(result.get_item(-1).is_none())
+	var rgb := result.get_item(1).as_buffer()
+	assert(rgb.ndim() == 2 and rgb.shape() == PackedInt64Array([2, 3]))
+	assert(rgb.copy_bytes() == PackedByteArray([0, 1, 2, 3, 4, 5]))
+	assert(py.call_object("lambda a: a", [rgb]).as_buffer().address() == rgb.address())
+	assert(py.evaluate_object("np.arange(8)[::2]").as_buffer() == null)
+	assert(not py.last_error().is_empty())
+	assert(args.get_attr("missing") == null)
+	assert("AttributeError" in py.last_traceback())
+	assert(py.evaluate_object("lambda: 1/0").invoke() == null)
+	assert("ZeroDivisionError" in py.last_traceback())
+	assert("Traceback" in py.last_traceback())
+	assert(result.get_item(9) == null)
+	assert(result.get_item(2).is_none() and py.last_error().is_empty())
+	assert(py.execute("""
+import sys
+streams = (sys.stdout, sys.stderr)
+def log_message(fail):
+    print("output")
+    print("warning", file=sys.stderr)
+    if fail:
+        raise RuntimeError("failed")
+    return 7
+"""))
+	var log_message := py.evaluate_object("log_message")
+	var log := log_message.invoke_captured([false])
+	assert(log.result.as_int() == 7 and log.stdout == "output\n" and log.stderr == "warning\n")
+	log = log_message.invoke_captured([true])
+	assert(log.result == null and log.stdout == "output\n" and "RuntimeError" in py.last_traceback())
+	assert(py.evaluate_object("streams == (sys.stdout, sys.stderr)").as_bool())
+	log_message = null
+	var worker := Thread.new()
+	var sqrt := math_module.get_attr("sqrt")
+	assert(worker.start(sqrt.invoke.bind([16])) == OK)
+	var number: PythonObject = worker.wait_to_finish()
+	assert(number.as_float() == 4.0)
+	result = null
+	args = null
+	math_module = null
+	sqrt = null
+	py = null
+	assert(number.as_float() == 4.0)
+	number = null
+	assert(rgb.read_number(5) == 5)
+	print("PASS PythonObject, multidimensional buffers and tracebacks")
+	quit(0)
