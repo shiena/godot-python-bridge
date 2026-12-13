@@ -56,11 +56,38 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
           name: python-bridge-windows-x86_64
+      - name: Update plugin metadata and push the release commit and tag
+        id: metadata
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          cfg=demo/addons/python_bridge/plugin.cfg
+          sed -i "s/^version=.*/version=\"${TAG#v}\"/" "$cfg"
+          grep -Fx "version=\"${TAG#v}\"" "$cfg"
+          name=$(sed -n 's/^name="\([^"]*\)"$/\1/p' "$cfg")
+          [[ -n "$name" && "$name" != *$'\n'* ]]
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+          archive=python-bridge-windows-x86_64.zip
+          (cd demo && zip -q "../$archive" addons/python_bridge/plugin.cfg)
+          unzip -p "$archive" addons/python_bridge/plugin.cfg | cmp - "$cfg"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$cfg"
+          if ! git diff --cached --quiet; then
+            git commit -m "Release $TAG"
+          fi
+          git tag "$TAG"
+          git push --atomic origin HEAD:main "refs/tags/$TAG"
+
       - name: Publish the tested ZIP and SHA-256 checksum
         env:
+          PLUGIN_NAME: ${{ steps.metadata.outputs.name }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -68,5 +95,5 @@ jobs:
           archive="godot-python-bridge-$TAG-windows-x86_64.zip"
           mv python-bridge-windows-x86_64.zip "$archive"
           sha256sum "$archive" > "$archive.sha256"
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "PythonBridge $TAG" \
+          gh release create "$TAG" --verify-tag --title "$PLUGIN_NAME $TAG" \
             --generate-notes "$archive" "$archive.sha256"

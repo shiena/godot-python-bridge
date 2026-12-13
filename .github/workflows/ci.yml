@@ -53,6 +53,7 @@ jobs:
           $addon = 'dist/addons/python_bridge'
           New-Item -Type Directory "$addon/bin" -Force | Out-Null
           Copy-Item demo/addons/python_bridge/*.gdextension* $addon
+          Copy-Item demo/addons/python_bridge/plugin.cfg, demo/addons/python_bridge/python_bridge_plugin.gd* $addon
           Copy-Item demo/addons/python_bridge/bin/python_bridge.dll "$addon/bin"
           Copy-Item godot-cpp/LICENSE.md "$addon/LICENSE.godot-cpp.md"
           Copy-Item README.md, README.ja.md dist/
