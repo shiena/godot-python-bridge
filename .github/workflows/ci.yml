@@ -131,9 +131,10 @@ jobs:
             test -s "$addon/bin/$binary"
           done
           cp demo/addons/python_bridge/{*.gdextension*,plugin.cfg,python_bridge_plugin.gd*} "$addon/"
+          cp LICENSE "$addon/"
           cp godot-cpp/LICENSE.md "$addon/LICENSE.godot-cpp.md"
-          cp README.md README.ja.md dist/
-          (cd dist && zip -qr ../python-bridge.zip addons README.md README.ja.md)
+          cp LICENSE README.md README.ja.md dist/
+          (cd dist && zip -qr ../python-bridge.zip addons LICENSE README.md README.ja.md)
       - uses: actions/upload-artifact@v6
         with:
           name: python-bridge

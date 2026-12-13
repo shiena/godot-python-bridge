@@ -302,3 +302,7 @@ godothub install 4.8-stable
 ./test_abi.ps1
 ./test_abi.ps1 -Embedded @{'3.11'='bin/embedded-3.11.9'; '3.12'='bin/embedded-3.12.10'; '3.13'='bin/embedded-3.13.9'}
 ```
+
+## ライセンス
+
+PythonBridgeは[MITライセンス](LICENSE)で配布します。リリースZIPの`addons/python_bridge/`にPythonBridgeとgodot-cppのライセンスを同梱しています。
