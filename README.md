@@ -383,6 +383,14 @@ godothub install 4.8-stable
 ./test_abi.ps1 -Embedded @{'3.11'='bin/embedded-3.11.9'; '3.12'='bin/embedded-3.12.10'; '3.13'='bin/embedded-3.13.9'}
 ```
 
+### Streaming benchmark
+
+Run the headless streaming benchmark from the repository root after building. Use Python 3.11 or later with NumPy. The test copies RGB images and up to ten million XYZ points. It measures notification latency at a 60 FPS cap and reports intentional drops separately. The example uses Linux paths. On Windows, pass the editor executable without the console wrapper.
+
+```sh
+python3 tests/soak/benchmark.py --godot /opt/godot/4.8/godot --python .venv/bin/python --script stream_bench
+```
+
 ## License
 
 PythonBridge uses the [MIT License](LICENSE). The release ZIP includes the licenses for PythonBridge and godot-cpp in `addons/python_bridge/`.

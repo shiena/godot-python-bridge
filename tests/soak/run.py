@@ -164,7 +164,7 @@ def args():
     ap.add_argument("--startup-timeout", type=float, default=90.0)
     ap.add_argument("--shutdown-timeout", type=float, default=20.0)
     ap.add_argument("--min-free-gib", type=int, default=minimum_free_gib())
-    ap.add_argument("--log-mib", type=int, default=2, help="Per-file rotation size")
+    ap.add_argument("--log-mib", type=int, default=8, help="Per-file rotation size in MiB")
     ap.add_argument("--backups", type=int, default=2, help="Number of older files per stream")
     ap.add_argument("--fault", choices=("mismatch", "stall"))
     a = ap.parse_args()
