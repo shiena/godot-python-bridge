@@ -1,0 +1,7 @@
+[configuration]
+entry_symbol = "python_bridge_init"
+compatibility_minimum = "4.3"
+reloadable = false
+
+[libraries]
+windows.x86_64 = "res://addons/python_bridge/bin/python_bridge.dll"

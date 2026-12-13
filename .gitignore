@@ -1,0 +1,4 @@
+demo/.godot/
+demo/addons/python_bridge/bin/
+.venv/
+demo/.godothub/
