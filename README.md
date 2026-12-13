@@ -8,7 +8,7 @@ PythonBridge is a GDExtension that lets you call Python from GDScript and share 
 
 Use Godot 4.3 or later, and a standard 64-bit CPython 3.x build with the GIL enabled (3.11 or later). The examples use Python 3.12. NumPy is optional.
 
-The [release ZIP](https://github.com/shiena/godot-python-bridge/releases) contains all three libraries. Godot selects one for the running process. Use the same architecture for Python and Godot.
+Use the same CPU architecture for Python and Godot. The release ZIP contains all three libraries listed below. Godot selects the library for the running process.
 
 | Platform | File in the add-on’s `bin/` directory |
 |---|---|
@@ -16,8 +16,15 @@ The [release ZIP](https://github.com/shiena/godot-python-bridge/releases) contai
 | Linux x86_64 (glibc) | `libpython_bridge.x86_64.so` |
 | Linux ARM64 (glibc) | `libpython_bridge.arm64.so` |
 
-1. Extract the ZIP and copy `addons/python_bridge` into your project’s `addons` directory. For a source checkout, [build the extension](#build-the-extension) and copy `demo/addons/python_bridge`.
-2. Open the project in Godot. The GDExtension loads automatically.
+### Install from GitHub Releases
+
+1. Open the version you want on [GitHub Releases](https://github.com/shiena/godot-python-bridge/releases).
+2. Under **Assets**, download `godot-python-bridge-vX.Y.Z.zip`, where `X.Y.Z` is the version number. **Source code (zip)** omits the compiled libraries.
+3. Extract only `addons/python_bridge/` to the project root (the directory containing `project.godot`). Preserve the directory structure.
+4. Verify that `addons/python_bridge/python_bridge.gdextension` exists relative to the project root.
+5. Open or reopen the project in Godot. Godot loads the GDExtension automatically.
+
+To install from source, [build the extension](#build-the-extension) and copy `demo/addons/python_bridge/` into your project’s `addons/` directory.
 
 ## Call your first Python function
 
@@ -362,7 +369,7 @@ SCons builds godot-cpp 10.0.0-stable and the extension with `api_version=4.3` an
 
 ### Linux
 
-Install Godot 4.3, Godot 4.8 and `uv`. Run `bash test_abi.sh` with GodotHub on your PATH, or pass the editor paths directly.
+Install Godot 4.3, Godot 4.8, and `uv`. Pass the paths to the Godot 4.3 and 4.8 editor executables to `test_abi.sh` in that order.
 
 ```bash
 bash test_abi.sh /opt/godot/4.3/godot /opt/godot/4.8/godot
@@ -393,15 +400,26 @@ $env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_p
 
 Check for `PASS` in the test output. The benchmark reports median times in microseconds.
 
-### Test multiple Python versions with GodotHub
+### Test multiple Python versions on Windows
 
-Use the Scoop installation of the GodotHub CLI. Skip the install command for any version you already have. The script compares the bridge SHA-256 before each test and uses NumPy 2.3.5 with CPython 3.11, 3.12 and 3.13. For the optional embedded run, supply the extracted directories.
+Install Godot 4.3, Godot 4.8, and `uv`. Set `$editors` to the paths of the Godot console executables. The script tests the same DLL with CPython 3.11, 3.12, and 3.13 using NumPy 2.3.5. It checks the DLL’s SHA-256 hash before each test.
 
 ```powershell
-godothub install 4.3-stable
-godothub install 4.8-stable
-./test_abi.ps1
-./test_abi.ps1 -Embedded @{'3.11'='bin/embedded-3.11.9'; '3.12'='bin/embedded-3.12.10'; '3.13'='bin/embedded-3.13.9'}
+$editors = @{
+    '4.3' = 'C:/Godot/Godot_v4.3-stable_win64_console.exe'
+    '4.8' = 'C:/Godot/Godot_v4.8-stable_win64_console.exe'
+}
+./test_abi.ps1 -GodotEditors $editors
+```
+
+To test the Windows embeddable packages, pass the extracted directories to `-Embedded`.
+
+```powershell
+./test_abi.ps1 -GodotEditors $editors -Embedded @{
+    '3.11' = 'bin/embedded-3.11.9'
+    '3.12' = 'bin/embedded-3.12.10'
+    '3.13' = 'bin/embedded-3.13.9'
+}
 ```
 
 ### Streaming and function call benchmarks

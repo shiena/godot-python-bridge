@@ -8,7 +8,7 @@ PythonBridgeはGDExtensionです。GDScriptからPythonを呼び出し、NumPy�
 
 Godot 4.3以降と、通常のGILありの64ビット版CPython 3.11以降（3.x）を使います。以下の例ではPython 3.12を使います。最初の例にNumPyは不要です。
 
-[リリースZIP](https://github.com/shiena/godot-python-bridge/releases)には3種類のライブラリが入っています。Godotが実行環境に合わせて選択します。PythonとGodotのCPUアーキテクチャをそろえてください。
+PythonとGodotのCPUアーキテクチャをそろえてください。配布用ZIPには次の3種類のライブラリが含まれます。Godotが実行環境に合わせてライブラリを選択します。
 
 | 実行環境 | アドオンの `bin/` にあるファイル |
 |---|---|
@@ -16,8 +16,15 @@ Godot 4.3以降と、通常のGILありの64ビット版CPython 3.11以降（3.x
 | Linux x86_64 (glibc) | `libpython_bridge.x86_64.so` |
 | Linux ARM64 (glibc) | `libpython_bridge.arm64.so` |
 
-1. ZIPを展開し、`addons/python_bridge`をプロジェクトの`addons`にコピーします。ソースから使う場合は[拡張機能をビルド](#拡張機能をビルドする)し、`demo/addons/python_bridge`をコピーします。
-2. Godotでプロジェクトを開きます。GDExtensionは自動的に読み込まれます。
+### GitHub Releasesからインストールする
+
+1. [GitHub Releases](https://github.com/shiena/godot-python-bridge/releases)で使いたいバージョンを開きます。
+2. ［Assets］から`godot-python-bridge-vX.Y.Z.zip`をダウンロードします。`X.Y.Z`はバージョン番号です。［Source code (zip)］にはビルド済みのライブラリが含まれません。
+3. ZIP内の`addons/python_bridge/`だけを、フォルダー構成を保ったままプロジェクトのルート（`project.godot`があるフォルダー）に展開します。
+4. プロジェクトのルートから見て、`addons/python_bridge/python_bridge.gdextension`があることを確認します。
+5. Godotでプロジェクトを開きます。すでに開いている場合は開き直します。GodotがGDExtensionを自動的に読み込みます。
+
+ソースから使う場合は、[拡張機能をビルド](#拡張機能をビルドする)してから、`demo/addons/python_bridge/`をプロジェクトの`addons/`にコピーします。
 
 ## Pythonの関数を呼び出す
 
@@ -364,7 +371,7 @@ SConsはgodot-cpp 10.0.0-stableと拡張機能をビルドします。既定値�
 
 ### Linux
 
-Godot 4.3と4.8、`uv`を用意します。GodotHub CLIを使う場合は`bash test_abi.sh`で実行できます。実行ファイルを直接指定する場合は次の例を使います。
+Godot 4.3と4.8、`uv`を用意します。`test_abi.sh`の引数に、Godot 4.3、4.8の順でエディターのパスを指定します。
 
 ```bash
 bash test_abi.sh /opt/godot/4.3/godot /opt/godot/4.8/godot
@@ -395,15 +402,26 @@ $env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_p
 
 テスト結果に`PASS`が表示されることを確認します。ベンチマークは実行時間の中央値をマイクロ秒単位で表示します。
 
-### GodotHubで複数のPythonバージョンを検証する
+### Windowsで複数のPythonバージョンを検証する
 
-Scoop版GodotHubのCLIでGodot 4.3と4.8の標準版を用意します。導入済みのバージョンはインストールを省略します。スクリプトは各テスト前にDLLのSHA-256を比較し、CPython 3.11、3.12、3.13でNumPy 2.3.5を使います。埋め込み版の例では展開済みのパスを指定します。
+Godot 4.3と4.8、`uv`を用意します。`$editors`に各バージョンのコンソール版のパスを指定します。`test_abi.ps1`はCPython 3.11、3.12、3.13とNumPy 2.3.5で同じDLLを検証します。各テストの前にDLLのSHA-256を比較します。
 
 ```powershell
-godothub install 4.3-stable
-godothub install 4.8-stable
-./test_abi.ps1
-./test_abi.ps1 -Embedded @{'3.11'='bin/embedded-3.11.9'; '3.12'='bin/embedded-3.12.10'; '3.13'='bin/embedded-3.13.9'}
+$editors = @{
+    '4.3' = 'C:/Godot/Godot_v4.3-stable_win64_console.exe'
+    '4.8' = 'C:/Godot/Godot_v4.8-stable_win64_console.exe'
+}
+./test_abi.ps1 -GodotEditors $editors
+```
+
+埋め込み版のPythonも検証する場合は、各バージョンの展開先を`-Embedded`に指定します。
+
+```powershell
+./test_abi.ps1 -GodotEditors $editors -Embedded @{
+    '3.11' = 'bin/embedded-3.11.9'
+    '3.12' = 'bin/embedded-3.12.10'
+    '3.13' = 'bin/embedded-3.13.9'
+}
 ```
 
 ### 連続処理と関数呼び出しの計測
