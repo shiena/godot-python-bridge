@@ -134,6 +134,8 @@ PyObject *PythonBridge::argument(const Variant &v, int depth) {
             Color a = v;
             return py::Py_BuildValue("(dddd)", a.r, a.g, a.b, a.a);
         }
+        case Variant::PACKED_INT32_ARRAY:
+        case Variant::PACKED_INT64_ARRAY:
         case Variant::PACKED_BYTE_ARRAY:
         case Variant::PACKED_FLOAT32_ARRAY:
         case Variant::PACKED_FLOAT64_ARRAY:

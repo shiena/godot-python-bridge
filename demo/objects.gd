@@ -106,6 +106,7 @@ def log_message(fail):
 	assert(py.call_buffer("lambda x: x", [PackedVector3Array([Vector3.ONE])]).count() == 3)
 	assert(py.call_buffer("lambda x: x", [PackedByteArray([7])]).read_byte(0) == 7)
 	assert(py.call_buffer("lambda x: x", [PackedFloat32Array()]).size() == 0)
+	check_buffers(py, rgb, view)
 	view = null
 	options = null
 	stream = null
@@ -125,3 +126,28 @@ def log_message(fail):
 	assert(rgb.read_number(5) == 5)
 	print("PASS PythonObject, multidimensional buffers and tracebacks")
 	quit(0)
+
+func check_buffers(py: PythonBridge, rgb: PythonBuffer, view: PythonObject):
+	assert(rgb.dtype() == "uint8" and rgb.itemsize() == 1)
+	assert(rgb.strides() == PackedInt64Array([3, 1]))
+	assert(rgb.read_at([1, -1]) == 5 and is_nan(rgb.read_at([2, 0])))
+	assert(is_nan(rgb.read_at([1])) and not rgb.is_readonly())
+	assert(view.as_buffer().is_readonly())
+	var sliced := py.evaluate_object("np.arange(12, dtype='int32').reshape(3,4)[:,::2]")
+	assert(sliced.as_buffer() == null)
+	var dense := sliced.as_contiguous_buffer()
+	assert(dense.shape() == PackedInt64Array([3, 2]))
+	assert(dense.copy_int32() == PackedInt32Array([0, 2, 4, 6, 8, 10]))
+	assert(dense.copy_int64().is_empty() and dense.copy_vector3().is_empty())
+	var large := PackedInt64Array([9007199254740993, -2])
+	assert(py.call_buffer("lambda a: a", [large]).copy_int64() == large)
+	assert(py.call_buffer("lambda a: a", [dense.copy_int32()]).copy_int32() == dense.copy_int32())
+	var points := py.evaluate_object("np.arange(6, dtype='float64').reshape(2,3)").as_buffer()
+	assert(points.copy_float64()[5] == 5.0)
+	assert(points.copy_vector3() == PackedVector3Array([Vector3(0, 1, 2), Vector3(3, 4, 5)]))
+	var pixels := py.evaluate_object("np.arange(6, dtype='uint8').reshape(1,2,3)").as_buffer()
+	var image := pixels.to_image(Image.FORMAT_RGB8)
+	assert(image.get_size() == Vector2i(2, 1) and image.get_data() == pixels.copy_bytes())
+	assert(pixels.to_image(Image.FORMAT_RGBA8) == null)
+	assert(points.to_image(Image.FORMAT_RF) == null)
+	print("PASS multidimensional indexing, typed copies and images")

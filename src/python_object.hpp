@@ -39,6 +39,7 @@ public:
     godot::Ref<PythonObject> get_item(godot::Variant key) const;
     godot::Ref<PythonObject> invoke(godot::Array args, godot::Dictionary kwargs) const;
     godot::Dictionary invoke_captured(godot::Array args, godot::Dictionary kwargs) const;
+    godot::Ref<PythonBuffer> as_contiguous_buffer() const;
     godot::Ref<PythonBuffer> as_buffer() const;
     int64_t as_int() const;
     double as_float() const;

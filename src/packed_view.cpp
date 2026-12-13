@@ -52,6 +52,8 @@ PyObject *packed_view(const Variant &array) {
     auto *obj = reinterpret_cast<Exporter *>(owner.get());
     const char *format = "B";
     switch (array.get_type()) {
+        case Variant::PACKED_INT32_ARRAY: retain<PackedInt32Array>(obj, array); format = "i"; break;
+        case Variant::PACKED_INT64_ARRAY: retain<PackedInt64Array>(obj, array); format = "q"; break;
         case Variant::PACKED_FLOAT32_ARRAY: retain<PackedFloat32Array>(obj, array); format = "f"; break;
         case Variant::PACKED_FLOAT64_ARRAY: retain<PackedFloat64Array>(obj, array); format = "d"; break;
         case Variant::PACKED_VECTOR3_ARRAY:

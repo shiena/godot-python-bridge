@@ -91,6 +91,7 @@
     X(PyCapsule_GetPointer) \
     X(PyExc_RuntimeError) \
     X(PyExc_ReferenceError) \
+    X(PyMemoryView_GetContiguous) \
     X(Py_IncRef)
 
 namespace py {

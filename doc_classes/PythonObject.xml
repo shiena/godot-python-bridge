@@ -44,6 +44,12 @@
 				Returns a [Callable] that invokes this Python function on the main thread and converts its result with [method to_variant]. Returns an empty callable for non-callable values. Disconnect signals when finished to release the function and its bridge.
 			</description>
 		</method>
+		<method name="as_contiguous_buffer" qualifiers="const">
+			<return type="PythonBuffer" />
+			<description>
+				Returns a C-order [PythonBuffer]. Shares contiguous data and copies non-contiguous data. Use [method as_buffer] to reject inputs that require a copy.
+			</description>
+		</method>
 		<method name="as_dictionary" qualifiers="const">
 			<return type="Dictionary" />
 			<description>

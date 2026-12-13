@@ -98,6 +98,7 @@ void PythonObject::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_item", "key"), &PythonObject::get_item);
     ClassDB::bind_method(D_METHOD("invoke", "args", "kwargs"), &PythonObject::invoke, DEFVAL(Array()), DEFVAL(Dictionary()));
     ClassDB::bind_method(D_METHOD("invoke_captured", "args", "kwargs"), &PythonObject::invoke_captured, DEFVAL(Array()), DEFVAL(Dictionary()));
+    ClassDB::bind_method(D_METHOD("as_contiguous_buffer"), &PythonObject::as_contiguous_buffer);
     ClassDB::bind_method(D_METHOD("as_buffer"), &PythonObject::as_buffer);
     ClassDB::bind_method(D_METHOD("as_int"), &PythonObject::as_int);
     ClassDB::bind_method(D_METHOD("as_float"), &PythonObject::as_float);
@@ -201,6 +202,13 @@ Dictionary PythonObject::invoke_captured(Array args, Dictionary kwargs) const {
         output["stderr"] = read_stream(err.get());
         output["result"] = result ? bridge->wrap(result.release()) : Ref<PythonObject>();
         return output;
+    });
+}
+
+Ref<PythonBuffer> PythonObject::as_contiguous_buffer() const {
+    return access<Ref<PythonBuffer>>([&] {
+        py::Owned contiguous(py::PyMemoryView_GetContiguous(value, PyBUF_READ, 'C'));
+        return contiguous ? bridge->buffer_from(contiguous.get(), false) : Ref<PythonBuffer>();
     });
 }
 

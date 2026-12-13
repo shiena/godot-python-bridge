@@ -41,16 +41,65 @@
 				Copies float32 elements into a flat [PackedFloat32Array]. Returns an empty array for other element formats or an empty buffer.
 			</description>
 		</method>
+		<method name="copy_float64" qualifiers="const">
+			<return type="PackedFloat64Array" />
+			<description>
+				Copies float64 values in C order. Returns an empty array on a type mismatch.
+			</description>
+		</method>
+		<method name="copy_int32" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Copies native signed int32 values in C order. Returns an empty array on a type mismatch.
+			</description>
+		</method>
+		<method name="copy_int64" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<description>
+				Copies native signed int64 values without conversion to floating point. Returns an empty array on a type mismatch.
+			</description>
+		</method>
+		<method name="copy_vector3" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+				Copies an N by 3 float32 or float64 array into vectors using Godot precision. Returns an empty array for other shapes or types.
+			</description>
+		</method>
 		<method name="count" qualifiers="const">
 			<return type="int" />
 			<description>
 				Returns the total number of elements across all dimensions. For example, a 2 by 3 array contains 6 elements.
 			</description>
 		</method>
+		<method name="dtype" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the native numeric type name, such as uint8 or float32.
+			</description>
+		</method>
+		<method name="is_readonly" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true if the exporter disallows writes through this view.
+			</description>
+		</method>
+		<method name="itemsize" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the byte width of one element.
+			</description>
+		</method>
 		<method name="ndim" qualifiers="const">
 			<return type="int" />
 			<description>
 				Returns the number of dimensions. See [method shape] for the length of each dimension.
+			</description>
+		</method>
+		<method name="read_at" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="indices" type="PackedInt64Array" />
+			<description>
+				Reads a value as a float using one index per axis. Negative indices count from the end. Returns NaN for invalid indices.
 			</description>
 		</method>
 		<method name="read_byte" qualifiers="const">
@@ -77,6 +126,19 @@
 			<return type="int" />
 			<description>
 				Returns the total size in bytes. An array of 8 float32 elements occupies 32 bytes.
+			</description>
+		</method>
+		<method name="strides" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<description>
+				Returns byte offsets between adjacent elements on each axis.
+			</description>
+		</method>
+		<method name="to_image" qualifiers="const">
+			<return type="Image" />
+			<param index="0" name="format" type="int" enum="Image.Format" />
+			<description>
+				Copies H by W or H by W by C pixels to an [Image]. Use L8, LA8 or R8 through RGBA8 for uint8 and RF through RGBAF for float32. No channel reordering. Returns null on a mismatch.
 			</description>
 		</method>
 		<method name="write_byte">
