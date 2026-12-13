@@ -8,15 +8,21 @@
 #include <godot_cpp/variant/variant.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <mutex>
+#include <memory>
+#include <vector>
 
 class PythonObject;
+class PythonJob;
+class PythonDeferred;
 
 class PythonBridge : public godot::RefCounted {
     GDCLASS(PythonBridge, godot::RefCounted)
     friend class PythonObject;
     friend struct GodotProxy;
     friend class PythonDeferred;
+    friend class PythonJob;
     godot::Variant convert(PyObject *obj, int depth);
+    std::vector<std::weak_ptr<godot::Ref<PythonDeferred>>> notifications;
     PyObject *scope = nullptr;
     mutable std::recursive_mutex session;
     godot::Ref<PythonBuffer> current;
@@ -42,6 +48,8 @@ public:
     enum QueuePolicy { QUEUE_ALL, QUEUE_KEEP_LATEST, QUEUE_DROP_OLDEST, QUEUE_DROP_NEWEST };
     godot::Ref<PythonObject> deferred_callable(godot::Callable callback, QueuePolicy policy,
             int64_t capacity, bool copy_args);
+    godot::Ref<PythonJob> call_async(godot::String function, godot::Array args,
+            godot::Dictionary kwargs, bool with_context);
     PythonBridge();
     bool is_initialized() const { return scope != nullptr; }
     godot::String python_version() const;

@@ -13,6 +13,11 @@ func frame(value: PythonBuffer):
 
 func _initialize():
 	quit(1)
+	var other := PythonBridge.new()
+	assert(py.set_var("expired", other.deferred_callable(frame)))
+	other = null
+	assert(not py.execute("expired(123)"))
+	assert(py.last_exception().type_name() == "ReferenceError")
 	assert(py.deferred_callable(Callable()) == null)
 	assert(py.deferred_callable(frame, PythonBridge.QUEUE_ALL, 0) == null)
 	var policies := {

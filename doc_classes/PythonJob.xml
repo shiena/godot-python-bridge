@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PythonJob" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Represents a queued or running Python call.
+	</brief_description>
+	<description>
+		Returned by [method PythonBridge.call_async]. Await [signal completed] to read the result or exception. Signals run on the main thread. Results and errors belong to the job. Synchronous calls on the same bridge may block until the running job finishes.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel">
+			<return type="bool" />
+			<description>
+				Requests cancellation on the main thread. Skips a queued call. A running Python function must poll job.cancelled() to stop early. Its return value is discarded. Returns false when already requested or too late.
+			</description>
+		</method>
+		<method name="elapsed_time" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns seconds since submission including queue time. Stops at completion.
+			</description>
+		</method>
+		<method name="error_message" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the job error, including argument validation errors. Empty if pending or no error occurred.
+			</description>
+		</method>
+		<method name="exception" qualifiers="const">
+			<return type="PythonException" />
+			<description>
+				Returns the Python exception snapshot after failure, or null if no Python exception was raised.
+			</description>
+		</method>
+		<method name="is_cancelled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true once cancellation has been requested.
+			</description>
+		</method>
+		<method name="is_completed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true after the main thread has received the outcome, including cancellation.
+			</description>
+		</method>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true while a worker is processing the job.
+			</description>
+		</method>
+		<method name="is_success" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true after successful completion without cancellation.
+			</description>
+		</method>
+		<method name="result" qualifiers="const">
+			<return type="PythonObject" />
+			<description>
+				Returns the Python result, including a PythonObject for None, or null for pending, failed or cancelled jobs.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="completed">
+			<description>
+				Emitted once on the main thread when the job finishes, including failure and cancellation.
+			</description>
+		</signal>
+		<signal name="progress_changed">
+			<param index="0" name="progress" type="float" />
+			<description>
+				Emitted on the main thread with the latest progress between 0 and 1. Rapid updates may be combined.
+			</description>
+		</signal>
+	</signals>
+</class>

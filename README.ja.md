@@ -91,6 +91,12 @@ WindowsではDLLのパスと`PYTHONHOME`を両方とも省略すると、`python
 - **仮想環境**ではベースのPythonの共有ライブラリを使います。`PYTHONBRIDGE_PATH`に仮想環境のWindowsの`Lib/site-packages`またはLinuxの`lib/python3.X/site-packages`を追加します。
 - **Windows埋め込み版**では、パッケージ全体を任意のフォルダーに展開します。`PYTHONNET_PYDLL`にバージョン番号付きのDLLを指定します。標準ライブラリのZIPと`._pth`はDLLと同じ場所に残します。`PYTHONBRIDGE_PATH`を使えば`._pth`の編集は不要です。配布時はPython環境と外部モジュールをGodotのPCKの外に置きます。
 
+### 実行環境を確認する
+
+`py.runtime_info()`でブリッジのバージョン、OS、CPU、Pythonのバージョン、共有ライブラリ、インストール先、検索パスを確認できます。`py.is_initialized()`が失敗を示した場合も、`runtime_info()`を呼び出す前の`py.last_error()`が残ります。
+
+`py.has_module("numpy")`はモジュールを検索します。実際に読み込めるかどうかは`py.import_module("numpy")`で確認します。`py.module_version("numpy")`はモジュールを読み込んでバージョンを取得します。
+
 ## 自作のPythonモジュールを読み込む
 
 次の関数を`res://python/numbers_demo.py`に保存します。
@@ -208,6 +214,20 @@ print(py.read_number(3))
 
 **ポインタの有効期間**　`share()`、`call_array()`、`call_buffer()`は成功時に現在のバッファを置き換えます。ネイティブコードで`address()`と`size()`を使う間は、戻り値の`PythonBuffer`か`py.current_buffer()`の参照を保持してください。参照があれば、ブリッジを解放した後もデータを使えます。元の配列への変更も反映されます。共有中は配列のサイズを強制的に変更しないでください。
 
+### 配列をGodotの型にコピーする
+
+コピーせずに参照するには`as_buffer()`を使います。非連続なスライスをコピーしてもよい場合は`as_contiguous_buffer()`を使います。`shape()`、`strides()`（バイト単位）、`dtype()`、`itemsize()`、`is_readonly()`で配列の情報を確認できます。次の例では、先に`py.execute("import numpy as np")`を実行します。
+
+```gdscript
+var points := py.evaluate_object("np.arange(12, dtype='float32').reshape(4,3)").as_buffer()
+print(points.read_at([-1, 2]))
+var vertices := points.copy_vector3()
+var pixels := py.evaluate_object("np.zeros((480,640,3), dtype='uint8')").as_buffer()
+var image := pixels.to_image(Image.FORMAT_RGB8)
+```
+
+`copy_vector3()`はN × 3のfloat32またはfloat64配列を受け取ります。`copy_float32()`、`copy_float64()`、`copy_int32()`、`copy_int64()`は型が一致しないと空配列を返します。2⁵³を超える整数を正確に扱うには`copy_int64()`を使います。画像はチャンネルの順序と数をフォーマットに合わせます。形式が合わない場合は`null`を返します。
+
 ## ワーカースレッドでPythonを実行する
 
 NumPyの例で`generate()`を定義したブリッジを使います。
@@ -222,6 +242,51 @@ func compute(py: PythonBridge) -> PythonBuffer:
 同じブリッジへのPython呼び出しは順番に実行します。Pythonがグローバルインタープリターロック（GIL）を解放すると、別のブリッジで並行して処理できます。`last_error()`と`current_buffer()`は全ジョブで共有するブリッジの最新状態を返します。
 
 `read_number()`、`read_byte()`、`write_byte()`、`copy_float32()`はGILとバッファごとのロックを使います。別のビュー、生ポインタ、GILを解放するNumPy演算からのアクセスは別途同期してください。ワーカーごとに専用の配列を用意し、受け渡し後は変更しない運用を推奨します。
+
+### Pythonスレッドから通知を受け取る
+
+メインスレッドで通知先を登録します。通知が届くまでブリッジを保持してください。Pythonの任意のスレッドから`on_frame(array)`を呼び出せます。次の例では`_on_frame(frame: PythonBuffer)`を定義しておきます。
+
+```gdscript
+var post := py.deferred_callable(_on_frame, PythonBridge.QUEUE_KEEP_LATEST, 1, true)
+py.set_var("on_frame", post)
+```
+
+最後の引数を`true`にするとPythonの`copy.deepcopy`で引数をコピーします。配列を再利用する場合に使います。既定値の`false`では通知が届くまで元のデータを変更しないでください。Pythonからは位置引数だけを渡します。
+
+通知先ごとにキューを作成します。既定の上限は64件です。`QUEUE_ALL`は上限でPythonの`BufferError`を発生させます。`QUEUE_KEEP_LATEST`は最新の1件だけを保持します。上限に達すると、`QUEUE_DROP_OLDEST`は最古の通知を捨て、`QUEUE_DROP_NEWEST`は新しい通知を拒否して`False`を返します。[通知のテスト](demo/deferred.gd)も参照してください。
+
+### Pythonジョブの完了を待つ
+
+メインスレッドで`call_async()`を呼び出します。同じブリッジのジョブは登録順に実行します。実行中に同じブリッジを同期呼び出しすると、処理が終わるまで画面の更新が止まる場合があります。
+
+```gdscript
+py.execute("""
+def process(values, *, job):
+    total = 0
+    for i, value in enumerate(values):
+        if job.cancelled():
+            return
+        total += value
+        job.progress((i + 1) / len(values))
+    return total
+""")
+var task := py.call_async("process", [[1, 2, 3]], {}, true)
+task.progress_changed.connect(func(fraction): print(fraction))
+await task.completed
+if task.is_cancelled():
+    print("Cancelled")
+elif task.is_success():
+    print(task.result().as_int())
+elif task.exception() != null:
+    push_error(task.exception().traceback())
+else:
+    push_error(task.error_message())
+```
+
+第4引数を`true`にすると、Python関数にキーワード引数`job`を渡します。進捗は0〜1で通知します。短時間に複数の更新がある場合はまとめて通知します。メインスレッドで`task.cancel()`を呼ぶと、実行待ちの処理はスキップされます。実行中の処理は`job.cancelled()`を確認して終了してください。キャンセルすると戻り値を破棄します。ネイティブ処理の強制停止はできません。アプリケーションの終了前にジョブの完了を待ってください。
+
+配列と辞書は登録時に複製します。共有するPythonオブジェクトとバッファは完了まで変更しないでください。シーンのオブジェクト、シグナル、GodotのCallableは渡せません。[ジョブのテスト](demo/jobs.gd)も参照してください。
 
 ## GILの取得をまとめる
 
@@ -286,6 +351,8 @@ $env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_p
 & $godot --headless --path demo --script test.gd
 & $godot --headless --path demo --script objects.gd
 & $godot --headless --path demo --script interop.gd
+& $godot --headless --path demo --script deferred.gd
+& $godot --headless --path demo --script jobs.gd
 & $godot --headless --path demo --script threads.gd
 & $godot --headless --path demo --script bench.gd
 ```

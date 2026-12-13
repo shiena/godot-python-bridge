@@ -91,6 +91,12 @@ On Windows, if neither DLL setting is present, the bridge looks for `python3.dll
 - **Virtual environment:** Use the base interpreter's shared library. Add the virtual environment's `Lib/site-packages` (Windows) or `lib/python3.X/site-packages` (Linux) directory to `PYTHONBRIDGE_PATH`.
 - **Windows embeddable package:** Extract the complete package into a directory of your choice. Point `PYTHONNET_PYDLL` to its versioned DLL. Keep the standard library ZIP and `._pth` file together with the DLL. You can use `PYTHONBRIDGE_PATH` without editing `._pth`. Keep the runtime and external modules outside the Godot PCK.
 
+### Check the runtime
+
+Call `py.runtime_info()` for the bridge version, platform, CPU architecture, Python version, library, base prefix and search paths. Check `py.is_initialized()` first. If initialization failed, `runtime_info()` preserves `py.last_error()`.
+
+Use `py.has_module("numpy")` to check whether Python can locate a module. To test the actual import, use `py.import_module("numpy")`. The `py.module_version("numpy")` method imports the module and looks up its version.
+
 ## Import your own Python module
 
 Save this function in `res://python/numbers_demo.py`.
@@ -208,6 +214,20 @@ The example returns eight elements (32 bytes). `read_number(3)` returns `1.5`.
 
 **Pointer lifetime.** `share()`, `call_array()`, and `call_buffer()` replace the current buffer on success. Keep a reference to the returned `PythonBuffer` or `py.current_buffer()` while native code uses its `address()` and `size()`. The reference keeps the data valid even after the bridge is freed. Changes to the original array remain visible. Never force a resize while sharing the array.
 
+### Copy arrays into Godot
+
+Use `as_buffer()` for zero-copy access. Use `as_contiguous_buffer()` to allow a copy of a strided slice. Inspect `shape()`, `strides()` (bytes), `dtype()`, `itemsize()` and `is_readonly()`. The following examples assume `py.execute("import numpy as np")` succeeded.
+
+```gdscript
+var points := py.evaluate_object("np.arange(12, dtype='float32').reshape(4,3)").as_buffer()
+print(points.read_at([-1, 2]))
+var vertices := points.copy_vector3()
+var pixels := py.evaluate_object("np.zeros((480,640,3), dtype='uint8')").as_buffer()
+var image := pixels.to_image(Image.FORMAT_RGB8)
+```
+
+Use `copy_vector3()` for N × 3 float32 or float64 arrays. The methods `copy_float32()`, `copy_float64()`, `copy_int32()` and `copy_int64()` require matching native types. They return an empty array on a mismatch. Use `copy_int64()` to preserve integers above 2⁵³. For images, match the channel order and count to the format. An incompatible format returns null.
+
 ## Run Python on worker threads
 
 Use the bridge that defines `generate()` in the NumPy example.
@@ -222,6 +242,49 @@ With `Thread`, call `thread.start(compute.bind(py))` and retrieve the result wit
 Each bridge serializes Python calls. Calls on separate bridges can overlap when Python releases the global interpreter lock (GIL). `last_error()` and `current_buffer()` reflect the latest bridge state across all jobs.
 
 `read_number()`, `read_byte()`, `write_byte()`, and `copy_float32()` use the GIL and a lock per buffer. Synchronize access through other views, raw pointers, and NumPy operations that release the GIL. Give each worker its own array and avoid modifying it after handoff.
+
+### Receive notifications from Python threads
+
+Create a deferred callback on the main thread. Keep the bridge alive through delivery. Python can call `on_frame(array)` from any thread. The example assumes a method named `_on_frame(frame: PythonBuffer)`.
+
+```gdscript
+var post := py.deferred_callable(_on_frame, PythonBridge.QUEUE_KEEP_LATEST, 1, true)
+py.set_var("on_frame", post)
+```
+
+The final argument enables Python's `copy.deepcopy` for reusable arrays. With the default `false`, keep the original data unchanged until delivery. Pass positional arguments only. Each callback has its own queue (default capacity 64). `QUEUE_ALL` raises Python's `BufferError` when full. `QUEUE_KEEP_LATEST` keeps one pending event. `QUEUE_DROP_OLDEST` replaces the oldest event when full. `QUEUE_DROP_NEWEST` returns `False` to reject a new event when full. See [notification tests](demo/deferred.gd).
+
+### Await a Python job
+
+Call `call_async()` on the main thread. Jobs on one bridge run in submission order. A synchronous call on the same bridge may block the UI until the current job finishes.
+
+```gdscript
+py.execute("""
+def process(values, *, job):
+    total = 0
+    for i, value in enumerate(values):
+        if job.cancelled():
+            return
+        total += value
+        job.progress((i + 1) / len(values))
+    return total
+""")
+var task := py.call_async("process", [[1, 2, 3]], {}, true)
+task.progress_changed.connect(func(fraction): print(fraction))
+await task.completed
+if task.is_cancelled():
+    print("Cancelled")
+elif task.is_success():
+    print(task.result().as_int())
+elif task.exception() != null:
+    push_error(task.exception().traceback())
+else:
+    push_error(task.error_message())
+```
+
+Set the fourth argument to `true` to pass the `job` keyword. Progress values range from 0 to 1. Rapid updates can be combined. Use `task.cancel()` on the main thread to skip a queued call or request cooperative cancellation. Running code must check `job.cancelled()`. Cancellation discards the return value and cannot forcibly stop a native call. Wait for completion before closing the application.
+
+Arrays and dictionaries are duplicated at submission. Keep shared Python objects and buffers unchanged until completion. Do not pass scene objects, signals or Godot callables. See [job tests](demo/jobs.gd).
 
 ## Group calls under one GIL scope
 
@@ -286,6 +349,8 @@ $env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_p
 & $godot --headless --path demo --script test.gd
 & $godot --headless --path demo --script objects.gd
 & $godot --headless --path demo --script interop.gd
+& $godot --headless --path demo --script deferred.gd
+& $godot --headless --path demo --script jobs.gd
 & $godot --headless --path demo --script threads.gd
 & $godot --headless --path demo --script bench.gd
 ```

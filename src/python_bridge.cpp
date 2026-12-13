@@ -3,6 +3,8 @@
 #include "packed_view.hpp"
 #include "godot_proxy.hpp"
 #include "python_object.hpp"
+#include "python_job.hpp"
+#include "python_deferred.hpp"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <cmath>
@@ -330,6 +332,8 @@ bool PythonBridge::remove_var(String name) {
 }
 
 void PythonBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("call_async", "function", "args", "kwargs", "with_context"),
+            &PythonBridge::call_async, DEFVAL(Array()), DEFVAL(Dictionary()), DEFVAL(false));
     BIND_ENUM_CONSTANT(QUEUE_ALL);
     BIND_ENUM_CONSTANT(QUEUE_KEEP_LATEST);
     BIND_ENUM_CONSTANT(QUEUE_DROP_OLDEST);
@@ -389,6 +393,10 @@ PythonBridge::PythonBridge() {
 PythonBridge::~PythonBridge() {
     if (!scope) return;
     Gil lock;
+    // Python functions can keep the entire globals dictionary alive in a cycle.
+    for (auto &slot : notifications) {
+        if (auto owner = slot.lock()) owner->unref();
+    }
     py::Py_DecRef(scope);
 }
 

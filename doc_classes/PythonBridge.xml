@@ -51,6 +51,16 @@
 				Calls [param function] with positional [param args]. Returns [code]true[/code] and replaces the current buffer on success. On failure, the previous buffer stays available. See [method call_buffer] for array requirements. Pass keyword arguments in [param kwargs] using string keys.
 			</description>
 		</method>
+		<method name="call_async">
+			<return type="PythonJob" />
+			<param index="0" name="function" type="String" />
+			<param index="1" name="args" type="Array" default="[]" />
+			<param index="2" name="kwargs" type="Dictionary" default="{}" />
+			<param index="3" name="with_context" type="bool" default="false" />
+			<description>
+				Queues a Python function on Godot's worker pool. Call on the main thread and await [signal PythonJob.completed]. Jobs run in submission order on each bridge. With [param with_context], Python receives a job keyword argument with cancelled() and progress(fraction) methods. Do not pass Godot scene objects, Callables, or Signals. Returns null when submitted off the main thread or during shutdown. Pass keyword arguments in [param kwargs] using string keys.
+			</description>
+		</method>
 		<method name="call_buffer">
 			<return type="PythonBuffer" />
 			<param index="0" name="function" type="String" />

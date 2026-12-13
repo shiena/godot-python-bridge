@@ -61,11 +61,11 @@ try {
             $editor = $GodotEditors[$godot]
             if (!$editor -or !(Test-Path -LiteralPath $editor)) { throw "Missing Godot $godot stable console executable" }
             Write-Host "Godot $godot / CPython $version"
-            foreach ($script in "test.gd", "objects.gd", "interop.gd", "deferred.gd", "threads.gd", "bench.gd") {
+            foreach ($script in "test.gd", "objects.gd", "interop.gd", "deferred.gd", "jobs.gd", "threads.gd", "bench.gd") {
                 if ((Get-FileHash "$bin/python_bridge.dll").Hash -ne $hash) { throw "Bridge DLL changed" }
                 $output = & $editor --headless --path $project --script $script 2>&1 | Out-String -Stream
                 $output | Write-Output
-                if ($LASTEXITCODE -or $output -match "ERROR:|Assertion failed") { throw "$script failed" }
+                if ($LASTEXITCODE -or $output -match "ERROR:|Assertion failed|ObjectDB instances leaked") { throw "$script failed" }
                 if ($script -ne "bench.gd" -and !($output -like "PASS *")) { throw "No test results from $script" }
                 if ($script -eq "test.gd" -and !($output -like "CPython $version.*")) { throw "Wrong Python runtime" }
             }

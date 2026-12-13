@@ -37,14 +37,14 @@ for version in 3.11 3.12 3.13; do
     test -f "$runtime"
     for editor in "$@"; do
         echo "$editor / CPython $version"
-        for script in runtime_test test objects interop deferred threads bench; do
+        for script in runtime_test test objects interop deferred jobs threads bench; do
             sha256sum --check --status <<< "$checksum"
             log="$project/output.log"
             status=0
             PYTHONNET_PYDLL="$runtime" PYTHONHOME="$prefix" PYTHONBRIDGE_PATH="$packages" \
                 "$editor" --headless --path "$project" --script "$script.gd" -- "$runtime" "$packages" >"$log" 2>&1 || status=$?
             cat "$log"
-            if (( status )) || grep -Eq 'ERROR:|Assertion failed' "$log"; then exit 1; fi
+            if (( status )) || grep -Eq 'ERROR:|Assertion failed|ObjectDB instances leaked' "$log"; then exit 1; fi
             if [[ $script != bench ]]; then grep -q '^PASS ' "$log"; fi
             if [[ $script == test ]]; then grep -Fq "CPython $version." "$log"; fi
         done

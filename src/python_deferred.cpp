@@ -4,13 +4,15 @@
 #include "godot_proxy.hpp"
 
 #include <godot_cpp/variant/callable_method_pointer.hpp>
+#include <algorithm>
 
 using namespace godot;
 
 namespace {
+using QueueOwner = std::shared_ptr<Ref<PythonDeferred>>;
 constexpr const char *capsule_name = "python_bridge.deferred";
 void release_queue(PyObject *capsule) {
-    delete static_cast<Ref<PythonDeferred> *>(py::PyCapsule_GetPointer(capsule, capsule_name));
+    delete static_cast<QueueOwner *>(py::PyCapsule_GetPointer(capsule, capsule_name));
 }
 }
 
@@ -20,8 +22,11 @@ PythonDeferred::~PythonDeferred() {
     for (auto *args : pending) py::Py_DecRef(args);
 }
 
-PyObject *PythonDeferred::function() {
-    auto *owner = new Ref<PythonDeferred>(this);
+PyObject *PythonDeferred::function(PythonBridge *bridge) {
+    auto *owner = new QueueOwner(std::make_shared<Ref<PythonDeferred>>(this));
+    auto &slots = bridge->notifications;
+    slots.erase(std::remove_if(slots.begin(), slots.end(), [](auto &slot) { return slot.expired(); }), slots.end());
+    slots.push_back(*owner);
     py::Owned capsule(py::PyCapsule_New(owner, capsule_name, release_queue));
     if (!capsule) {
         delete owner;
@@ -32,9 +37,13 @@ PyObject *PythonDeferred::function() {
 }
 
 PyObject *PythonDeferred::enqueue(PyObject *self, PyObject *args) {
-    auto *owner = static_cast<Ref<PythonDeferred> *>(py::PyCapsule_GetPointer(self, capsule_name));
+    auto *owner = static_cast<QueueOwner *>(py::PyCapsule_GetPointer(self, capsule_name));
     if (!owner) return nullptr;
-    auto *q = owner->ptr();
+    Ref<PythonDeferred> q = **owner;
+    if (q.is_null()) {
+        py::PyErr_SetString(*py::PyExc_ReferenceError, "The originating PythonBridge has been released");
+        return nullptr;
+    }
     // A copy can execute Python and release the GIL. Check capacity afterwards.
     py::Owned copy(q->copy_args ? py::PyImport_ImportModule("copy") : nullptr);
     py::Owned deep(copy ? py::PyObject_GetAttrString(copy.get(), "deepcopy") : nullptr);
@@ -54,7 +63,7 @@ PyObject *PythonDeferred::enqueue(PyObject *self, PyObject *args) {
     const bool schedule = q->pending.empty() && !discard;
     py::Py_IncRef(event);
     q->pending.push_back(event);
-    if (schedule) callable_mp_static(&PythonDeferred::drain).call_deferred(*owner);
+    if (schedule) callable_mp_static(&PythonDeferred::drain).call_deferred(q);
     if (discard) py::Py_DecRef(discard);
     return py::PyBool_FromLong(1);
 }
@@ -102,5 +111,5 @@ Ref<PythonObject> PythonBridge::deferred_callable(Callable callback, QueuePolicy
     queue->policy = policy;
     queue->copy_args = copy_args;
     Gil gil;
-    return wrap(queue->function());
+    return wrap(queue->function(this));
 }

@@ -16,7 +16,7 @@ class PythonDeferred : public godot::RefCounted {
 
     static PyObject *enqueue(PyObject *self, PyObject *args);
     static void drain(godot::Ref<PythonDeferred> queue);
-    PyObject *function();
+    PyObject *function(PythonBridge *bridge);
 
 protected:
     static void _bind_methods() {}
