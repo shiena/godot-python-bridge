@@ -1,4 +1,9 @@
-param([hashtable]$Embedded = @{}, [string[]]$Versions = @("3.11", "3.12", "3.13"), [string[]]$GodotVersions = @("4.3", "4.8"))
+param(
+    [hashtable]$Embedded = @{},
+    [string[]]$Versions = @("3.11", "3.12", "3.13"),
+    [string[]]$GodotVersions = @("4.3", "4.8"),
+    [hashtable]$GodotEditors = @{}
+)
 $ErrorActionPreference = "Stop"
 $originalDll = $env:PYTHONNET_PYDLL
 $originalSearch = $env:PYTHONBRIDGE_PATH
@@ -9,7 +14,16 @@ try {
     $dll = "demo/addons/python_bridge/bin/python_bridge.dll"
     $hash = (Get-FileHash $dll).Hash
     Write-Host "PythonBridge SHA256 $hash"
-    $editors = godothub --no-color versions | Out-String -Stream
+    if (!$GodotEditors.Count) {
+        $editors = godothub --no-color versions | Out-String -Stream
+        foreach ($version in $GodotVersions) {
+            foreach ($line in $editors) {
+                if ($line -match "^\s*$([regex]::Escape($version))-stable\s+(.+)\.exe$") {
+                    $GodotEditors[$version] = $Matches[1] + "_console.exe"
+                }
+            }
+        }
+    }
     foreach ($version in $Versions) {
         $venv = ".venv/abi-$version"
         uv venv --allow-existing --python $version $venv
@@ -44,16 +58,15 @@ try {
         Set-Content "$project/.godot/extension_list.cfg" "res://addons/python_bridge/python_bridge.gdextension"
         Copy-Item demo/*.gd $project -Force
         foreach ($godot in $GodotVersions) {
-            $editor = $editors | ForEach-Object {
-                if ($_ -match "^\s*$([regex]::Escape($godot))-stable\s+(.+)\.exe$") { $Matches[1] + "_console.exe" }
-            }
-            if (!$editor) { throw "Missing Godot $godot stable in GodotHub" }
+            $editor = $GodotEditors[$godot]
+            if (!$editor -or !(Test-Path -LiteralPath $editor)) { throw "Missing Godot $godot stable console executable" }
             Write-Host "Godot $godot / CPython $version"
             foreach ($script in "test.gd", "objects.gd", "threads.gd", "bench.gd") {
                 if ((Get-FileHash "$bin/python_bridge.dll").Hash -ne $hash) { throw "Bridge DLL changed" }
                 $output = & $editor --headless --path $project --script $script 2>&1 | Out-String -Stream
                 $output | Write-Output
                 if ($LASTEXITCODE -or $output -match "ERROR:|Assertion failed") { throw "$script failed" }
+                if ($script -ne "bench.gd" -and !($output -like "PASS *")) { throw "No test results from $script" }
                 if ($script -eq "test.gd" -and !($output -like "CPython $version.*")) { throw "Wrong Python runtime" }
             }
         }
