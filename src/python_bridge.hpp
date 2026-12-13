@@ -43,7 +43,10 @@ class PythonBridge : public godot::RefCounted {
     std::unique_lock<std::recursive_mutex> enter() const;
     godot::Ref<PythonBuffer> retain_buffer(const Py_buffer &next);
     bool fail();
-    PyObject *run(godot::String code, int mode);
+    bool cache_lookups = true;
+    std::vector<std::pair<godot::String, PyObject *>> compiled_names;
+    void clear_compiled_names();
+    PyObject *run(godot::String code, int mode, bool lookup = false);
     PyObject *argument(const godot::Variant &v, int depth = 0);
     bool invoke(godot::String function, godot::Array args, godot::Dictionary kwargs);
 
@@ -98,6 +101,9 @@ public:
     godot::String last_traceback() const;
     godot::Ref<PythonObject> import_module(godot::String name);
     godot::Ref<PythonObject> create_scope(godot::Dictionary values);
+    void set_cache_function_lookups(bool enabled);
+    bool get_cache_function_lookups() const;
+    godot::Ref<PythonObject> get_function(godot::String expression);
     godot::Ref<PythonObject> evaluate_object(godot::String expression);
     godot::Ref<PythonObject> call_object(godot::String function, godot::Array args, godot::Dictionary kwargs);
     bool execute(godot::String code);

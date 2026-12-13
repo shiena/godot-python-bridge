@@ -168,6 +168,13 @@
 				Runs Python statements in this bridge's namespace. Variables and functions remain available to later calls. Returns [code]false[/code] on failure. Use [method last_traceback] to inspect the exception.
 			</description>
 		</method>
+		<method name="get_function">
+			<return type="PythonObject" />
+			<param index="0" name="expression" type="String" />
+			<description>
+				Evaluates [param expression] once and returns a reusable callable PythonObject. Returns null for a missing or non-callable value. A saved callable keeps the original function after its name is rebound.
+			</description>
+		</method>
 		<method name="get_var">
 			<return type="PythonObject" />
 			<param index="0" name="name" type="String" />
@@ -348,6 +355,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="cache_function_lookups" type="bool" setter="set_cache_function_lookups" getter="get_cache_function_lookups" default="true">
+			Reuses up to 16 compiled name lookups per bridge for short ASCII identifiers and dotted names. Each call resolves the current value. Disable to clear the cache.
+		</member>
 		<member name="job_queue_policy" type="int" setter="set_job_queue_policy" getter="get_job_queue_policy" enum="PythonBridge.QueuePolicy" default="0">
 			QUEUE_ALL rejects overflow with a failed job. QUEUE_KEEP_LATEST retains only one waiting job. The drop policies cancel displaced jobs. All returned jobs signal completion. Set on the main thread before queueing.
 		</member>

@@ -5,7 +5,7 @@ var py := PythonBridge.new()
 var latency: Array[int] = []
 var last_id := -1
 var delivered := 0
-var clock_offset := 0
+var timestamp: PythonObject
 var frames := 0
 var failed := false
 
@@ -56,11 +56,12 @@ func measure(shape: String, points: bool, n: int) -> bool:
 	return true
 
 func receive(seq: int, sent: int, pixels):
-	var now := Time.get_ticks_usec()
+	# Use the same clock at both ends, including the Python callback read overhead.
+	var now := timestamp.invoke().as_int()
 	if not check(seq > last_id and OS.get_thread_caller_id() == OS.get_main_thread_id(), "delivery"): return
 	last_id = seq
 	delivered += 1
-	latency.append(now - sent - clock_offset)
+	latency.append(now - sent)
 	if pixels != null:
 		var img := (pixels as PythonBuffer).to_image(Image.FORMAT_RGB8)
 		if not check(img != null and img.get_pixel(0, 0).r8 == seq % 256, "frame contents"): return
@@ -125,12 +126,13 @@ def launch(hz, count, images):
 """), "setup"): return
 	print("STREAM ", JSON.stringify({"godot": Engine.get_version_info().string, "python": py.python_version(), "numpy": py.module_version("numpy")}))
 	print("STREAM ", JSON.stringify({"rss_before": py.call_object("process_rss").as_int()}))
-	for shape in ["(1080,1920,3)", "(2160,3840,3)"]:
-		if not measure(shape, false, 30): return
-	for shape in ["(1000000,3)", "(10000000,3)"]:
-		if not measure(shape, true, 20): return
-	if not check(py.memory_stats().live_buffers == 0, "buffer release"): return
-	print("STREAM ", JSON.stringify({"rss_after_release": py.call_object("process_rss").as_int()}))
+	for cycle in 3:
+		for shape in ["(1080,1920,3)", "(2160,3840,3)"]:
+			if not measure(shape, false, 30): return
+		for shape in ["(1000000,3)", "(10000000,3)"]:
+			if not measure(shape, true, 20): return
+		if not check(py.memory_stats().live_buffers == 0, "buffer release"): return
+		print("STREAM ", JSON.stringify({"cycle": cycle, "rss_after_release": py.call_object("process_rss").as_int()}))
 	var packed := PackedVector3Array()
 	packed.resize(1000000)
 	packed.fill(Vector3.ONE)
@@ -143,15 +145,7 @@ def launch(hz, count, images):
 		if not check(result != null and result.as_buffer().read_at([-1, 2]) == 1, "packed input"): return
 		if i: timings.append(elapsed)
 	print("STREAM ", JSON.stringify({"packed_points": packed.size(), "to_numpy_median_us": percentile(timings, 0.5)}))
-	var best := 1000000
-	var timer := py.evaluate_object("lambda: time.perf_counter_ns() // 1000")
-	for i in 50:
-		var start := Time.get_ticks_usec()
-		var stamp := timer.invoke().as_int()
-		var elapsed := Time.get_ticks_usec() - start
-		if elapsed < best:
-			best = elapsed
-			clock_offset = start + (elapsed >> 1) - stamp
+	timestamp = py.get_function("lambda: time.perf_counter_ns() // 1000")
 	for hz in [30, 60, 120, 1000, 0]:
 		if not await stream(hz, false): return
 	for hz in [30, 60]:

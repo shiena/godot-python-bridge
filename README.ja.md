@@ -133,6 +133,9 @@ print(result.get_item(1).as_int()) # 12
 | Pythonの値を保持する | `evaluate_object(expression)`は`PythonObject`を返します。 |
 | ブリッジの名前空間にある関数を呼ぶ | `call_object("len", [[1, 2]])`を使います。 |
 | 読み込んだモジュールの関数を呼ぶ | `module.get_attr("function_name").invoke([arg])`を使います。 |
+| 同じ関数を繰り返し呼ぶ | `var fn := py.get_function("process")`で取得し、`fn.invoke([arg])`で呼び出します。 |
+
+短いASCIIの関数名や`np.sum`のようなドット区切りの名前では、コンパイル済みの式をブリッジごとに最大16件再利用します。名前は呼び出し時に解決するため、再定義が反映されます。`py.cache_function_lookups = false`でキャッシュを解放して無効にできます。`get_function()`で取得済みのオブジェクトは元の関数を保持します。
 
 信頼できるコードだけを実行します。`call_object()`、`call_array()`、`call_buffer()`は関数名もPython式として評価します。ユーザーの入力値は引数として渡します。
 
@@ -384,6 +387,7 @@ $env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_p
 & $godot --headless --path demo --script objects.gd
 & $godot --headless --path demo --script interop.gd
 & $godot --headless --path demo --script deferred.gd
+& $godot --headless --path demo --script logging_test.gd
 & $godot --headless --path demo --script jobs.gd
 & $godot --headless --path demo --script threads.gd
 & $godot --headless --path demo --script bench.gd
@@ -402,13 +406,16 @@ godothub install 4.8-stable
 ./test_abi.ps1 -Embedded @{'3.11'='bin/embedded-3.11.9'; '3.12'='bin/embedded-3.12.10'; '3.13'='bin/embedded-3.13.9'}
 ```
 
-### 連続処理の計測
+### 連続処理と関数呼び出しの計測
 
 ビルド後にリポジトリのルートから連続処理を計測できます。NumPyを導入したPython 3.11以降を指定してください。RGB画像と最大1,000万点のXYZ座標をコピーします。ヘッドレスで上限60 FPSに設定し、通知の遅延とキュー方針による破棄数を計測します。下記はLinuxの例です。Windowsではコンソール版を除くエディター実行ファイルを指定します。
 
 ```sh
 python3 tests/soak/benchmark.py --godot /opt/godot/4.8/godot --python .venv/bin/python --script stream_bench
+python3 tests/soak/benchmark.py --godot /opt/godot/4.8/godot --python .venv/bin/python --script call_bench
 ```
+
+`call_bench`は毎回コンパイルする場合、コンパイル済み式を再利用する場合、関数を保持する場合、256件ずつ処理する場合を比較します。出力はチェックサムを検証した9回の計測の中央値（µs/要素）です。[WindowsとLinuxの計測例](tests/soak/RESULTS.md)に、処理時間、キューでの破棄数、メモリ使用量をまとめています。
 
 ## ライセンス
 

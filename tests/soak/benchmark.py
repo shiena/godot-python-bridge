@@ -14,7 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", required=True, type=Path)
     parser.add_argument("--python", required=True, type=Path)
-    parser.add_argument("--script", choices=["stream_bench"], default="stream_bench")
+    parser.add_argument("--script", choices=["stream_bench", "call_bench"], default="stream_bench")
     args = parser.parse_args()
     if shutil.disk_usage(tempfile.gettempdir()).free < (minimum_free_gib() + 1) * 1024**3:
         parser.error("Insufficient space for staging")

@@ -133,6 +133,9 @@ print(result.get_item(1).as_int()) # 12
 | Keep a Python value for later use | `evaluate_object(expression)` returns a `PythonObject` |
 | Call a function in the bridge's namespace | `call_object("len", [[1, 2]])` |
 | Call a function from an imported module | `module.get_attr("function_name").invoke([arg])` |
+| Reuse a callable | Save `var fn := py.get_function("process")`, then call `fn.invoke([arg])`. |
+
+Each bridge caches up to 16 compiled lookups for short ASCII identifiers and dotted names such as `np.sum`. Each call resolves the current binding. Set `py.cache_function_lookups = false` to clear and disable the cache. A handle from `get_function()` keeps calling the original function after rebinding.
 
 Only evaluate trusted code. Function names passed to `call_object()`, `call_array()`, and `call_buffer()` are Python expressions. Pass user data as arguments.
 
@@ -382,6 +385,7 @@ $env:PYTHONHOME = & .venv/Scripts/python.exe -I -c "import sys; print(sys.base_p
 & $godot --headless --path demo --script objects.gd
 & $godot --headless --path demo --script interop.gd
 & $godot --headless --path demo --script deferred.gd
+& $godot --headless --path demo --script logging_test.gd
 & $godot --headless --path demo --script jobs.gd
 & $godot --headless --path demo --script threads.gd
 & $godot --headless --path demo --script bench.gd
@@ -400,13 +404,16 @@ godothub install 4.8-stable
 ./test_abi.ps1 -Embedded @{'3.11'='bin/embedded-3.11.9'; '3.12'='bin/embedded-3.12.10'; '3.13'='bin/embedded-3.13.9'}
 ```
 
-### Streaming benchmark
+### Streaming and function call benchmarks
 
 Run the headless streaming benchmark from the repository root after building. Use Python 3.11 or later with NumPy. The test copies RGB images and up to ten million XYZ points. It measures notification latency at a 60 FPS cap and reports intentional drops separately. The example uses Linux paths. On Windows, pass the editor executable without the console wrapper.
 
 ```sh
 python3 tests/soak/benchmark.py --godot /opt/godot/4.8/godot --python .venv/bin/python --script stream_bench
+python3 tests/soak/benchmark.py --godot /opt/godot/4.8/godot --python .venv/bin/python --script call_bench
 ```
+
+`call_bench` compares compiling each call, reusing compiled lookups, invoking a saved callable and batching 256 items. It reports median microseconds per item across nine checksum-verified rounds. See [sample results for Windows and Linux](tests/soak/RESULTS.md) for timings, queue drops and memory use.
 
 ## License
 

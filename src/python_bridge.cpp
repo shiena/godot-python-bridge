@@ -83,14 +83,73 @@ bool PythonBridge::fail() {
     return false;
 }
 
-PyObject *PythonBridge::run(String code, int mode) {
+void PythonBridge::clear_compiled_names() {
+    std::vector<std::pair<String, PyObject *>> previous;
+    previous.swap(compiled_names);
+    for (const auto &entry : previous) py::Py_DecRef(entry.second);
+}
+
+void PythonBridge::set_cache_function_lookups(bool enabled) {
+    auto guard = enter();
+    if (!guard || !scope || enabled == cache_lookups) return;
+    Gil gil;
+    cache_lookups = enabled;
+    if (!enabled) clear_compiled_names();
+}
+
+bool PythonBridge::get_cache_function_lookups() const {
+    auto guard = enter();
+    return guard && cache_lookups;
+}
+
+// Limit caching to short identifiers and dotted names. Never retain a resolved
+// function here: module attributes and globals can change between calls.
+static bool simple_name(const String &code) {
+    if (code.length() > 256) return false;
+    bool start = true;
+    for (int i = 0; i < code.length(); ++i) {
+        char32_t c = code[i];
+        if (!start && c == '.') {
+            start = true;
+            continue;
+        }
+        if (c != '_' && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+                (start || c < '0' || c > '9')) return false;
+        start = false;
+    }
+    return !start;
+}
+
+PyObject *PythonBridge::run(String code, int mode, bool lookup) {
     clear_error();
     if (code.is_empty() && mode == Py_eval_input) {
         py::PyErr_SetString(*py::PyExc_ValueError, "Empty expression");
         return nullptr;
     }
-    PyObject *compiled = py::Py_CompileString(code.utf8().get_data(), "<string>", mode);
-    if (!compiled) return nullptr;
+    const bool cache = lookup && cache_lookups && simple_name(code);
+    PyObject *compiled = nullptr;
+    if (cache) {
+        for (const auto &entry : compiled_names) {
+            if (entry.first == code) {
+                compiled = entry.second;
+                py::Py_IncRef(compiled);
+                break;
+            }
+        }
+    }
+    if (!compiled) {
+        compiled = py::Py_CompileString(code.utf8().get_data(), "<string>", mode);
+        if (!compiled) return nullptr;
+        if (cache && cache_lookups) {
+            py::Py_IncRef(compiled);
+            compiled_names.emplace_back(code, compiled);
+            if (compiled_names.size() > 16) {
+                auto *oldest = compiled_names.front().second;
+                compiled_names.erase(compiled_names.begin());
+                py::Py_DecRef(oldest);
+            }
+        }
+    }
     PyObject *result = py::PyEval_EvalCode(compiled, scope, scope);
     py::Py_DecRef(compiled);
     return result;
@@ -229,6 +288,19 @@ Ref<PythonObject> PythonBridge::create_scope(Dictionary values) {
     return wrap(result.release());
 }
 
+Ref<PythonObject> PythonBridge::get_function(String expression) {
+    auto guard = enter();
+    if (!guard || !scope) return {};
+    Gil gil;
+    py::Owned fn(run(expression, Py_eval_input, true));
+    if (fn && !py::PyCallable_Check(fn.get())) {
+        py::PyErr_SetString(*py::PyExc_TypeError, "Expected a Python callable");
+        fail();
+        return {};
+    }
+    return wrap(fn.release());
+}
+
 Ref<PythonObject> PythonBridge::evaluate_object(String expression) {
     auto guard = enter();
     if (!guard || !scope) return {};
@@ -252,13 +324,13 @@ Ref<PythonObject> PythonBridge::call_object(String function, Array args, Diction
     auto guard = enter();
     if (!guard || !scope) return {};
     Gil lock;
-    py::Owned fn(run(function, Py_eval_input));
+    py::Owned fn(run(function, Py_eval_input, true));
     return wrap(fn ? call(fn.get(), args, kwargs) : nullptr);
 }
 
 bool PythonBridge::invoke(String function, Array args, Dictionary kwargs) {
     Gil lock;
-    py::Owned fn(run(function, Py_eval_input));
+    py::Owned fn(run(function, Py_eval_input, true));
     py::Owned result(fn ? call(fn.get(), args, kwargs) : nullptr);
     if (!result) return fail();
     auto buffer = buffer_from(result.get(), true);
@@ -333,6 +405,11 @@ bool PythonBridge::remove_var(String name) {
 }
 
 void PythonBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("get_function", "expression"), &PythonBridge::get_function);
+    ClassDB::bind_method(D_METHOD("set_cache_function_lookups", "enabled"), &PythonBridge::set_cache_function_lookups);
+    ClassDB::bind_method(D_METHOD("get_cache_function_lookups"), &PythonBridge::get_cache_function_lookups);
+    ADD_PROPERTY(PropertyInfo(Variant::BOOL, "cache_function_lookups"),
+            "set_cache_function_lookups", "get_cache_function_lookups");
     ClassDB::bind_method(D_METHOD("memory_stats"), &PythonBridge::memory_stats);
     ClassDB::bind_method(D_METHOD("clear_buffer"), &PythonBridge::clear_buffer);
     ClassDB::bind_method(D_METHOD("clear_scope"), &PythonBridge::clear_scope);
@@ -421,6 +498,7 @@ bool PythonBridge::replace_scope() {
         return fail();
     auto *previous = scope;
     scope = fresh.release();
+    clear_compiled_names();
     clear_error();
     if (previous) py::Py_DecRef(previous);
     return true;
@@ -457,6 +535,7 @@ Dictionary PythonBridge::memory_stats() const {
 PythonBridge::~PythonBridge() {
     if (!scope) return;
     Gil lock;
+    clear_compiled_names();
     if (!remove_handler()) py::PyErr_Clear();
     // Python functions can keep the entire globals dictionary alive in a cycle.
     for (auto &slot : notifications) {
