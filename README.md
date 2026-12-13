@@ -308,7 +308,7 @@ Arrays and dictionaries are duplicated at submission. Keep shared Python objects
 
 ### Limit waiting jobs and inspect resource usage
 
-By default a bridge accepts 64 waiting jobs plus one dispatched job. Set both properties on the main thread before queueing. Set `max_pending_jobs` to 0 to restore unlimited queuing. `QUEUE_KEEP_LATEST` always retains at most one waiting job.
+By default, each bridge accepts 64 waiting jobs plus one dispatched job. Set `max_pending_jobs` and `job_queue_policy` on the main thread before queuing jobs. Set `max_pending_jobs` to `0` to allow unlimited waiting jobs. Regardless of this limit, `QUEUE_KEEP_LATEST` keeps only the most recent waiting job.
 
 ```gdscript
 py.max_pending_jobs = 4
