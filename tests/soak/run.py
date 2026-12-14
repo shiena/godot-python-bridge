@@ -21,10 +21,38 @@ ROOT = Path(__file__).resolve().parents[2]
 MIB = 1024**2
 GIB = 1024**3
 PREFIX = b"BRIDGE_SOAK "
+SUSPEND_THRESHOLD_NS = 1_000_000
 DIAGNOSTIC = re.compile(rb"(?:^|\b)(?:SCRIPT ERROR:|ERROR:|Assertion failed|"
                         rb"ObjectDB instances leaked|(?:resources?|allocations?|objects?)\s+"
                         rb"(?:still in use|leaked)|\d+\s+RID(?:s| allocations?)?[^\r\n]*leaked|"
                         rb"leaked instance|Leaked RID)", re.I)
+
+
+class RunClock:
+    """Measure elapsed time and reject interrupted Linux runs."""
+
+    def __init__(self):
+        self.wall_s = 0.0
+        self.suspend_ns = None
+        self.start_ns = time.monotonic_ns()
+        if sys.platform == "linux":
+            if not hasattr(time, "CLOCK_BOOTTIME"):
+                raise RuntimeError("Linux soak tests require CLOCK_BOOTTIME")
+            self.boot_start_ns = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+            self.suspend_ns = 0
+
+    def check(self):
+        if self.suspend_ns is None:
+            self.wall_s = (time.monotonic_ns() - self.start_ns) / 1e9
+            return
+        # Bracket the boottime interval with monotonic reads. Scheduling delays
+        # between reads can only reduce the estimated suspension, not inflate it.
+        elapsed = time.clock_gettime_ns(time.CLOCK_BOOTTIME) - self.boot_start_ns
+        active = time.monotonic_ns() - self.start_ns
+        self.wall_s = elapsed / 1e9
+        self.suspend_ns = max(self.suspend_ns, elapsed - active)
+        if self.suspend_ns >= SUSPEND_THRESHOLD_NS:
+            raise RuntimeError("system_suspend")
 
 
 class Rotating:
@@ -233,9 +261,9 @@ def execute(a):
         "executable_sha256": executable_sha256,
         "log_budget_bytes": quota, "min_free_bytes": floor, "preflight_free_bytes": before,
     }, indent=2), encoding="utf-8")
+    clock = RunClock()
     stdout = Rotating(a.out / "godot.log", limit, a.backups)
     metrics = Rotating(a.out / "metrics.jsonl", limit, a.backups)
-    boot = time.monotonic()
     proc = None
     result = None
     engine_start = None
@@ -247,7 +275,7 @@ def execute(a):
     rss_min = rss_max = rss_first = rss_last = None
     # Regression is a signal for investigation, not a leak verdict.
     sum_t = sum_rss = sum_t2 = sum_tr = 0.0
-    next_disk_check = boot
+    next_disk_check = time.monotonic()
     free = before
     try:
         proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -256,6 +284,7 @@ def execute(a):
         threading.Thread(target=read_output, args=(proc.stdout, inbox), daemon=True).start()
         heartbeat = time.monotonic()
         while True:
+            clock.check()
             now = time.monotonic()
             if now >= next_disk_check:
                 free = free_space()
@@ -342,6 +371,8 @@ def execute(a):
             proc.kill()
             exit_code = proc.wait(timeout=10)
             reason = reason or "shutdown_timeout"
+        # A suspend can occur after the last heartbeat, during EOF or wait().
+        clock.check()
     except (OSError, RuntimeError, ValueError, KeyError) as exc:
         reason = reason or str(exc)
         if proc and proc.poll() is None:
@@ -358,7 +389,8 @@ def execute(a):
         reason = "coverage or duration below minimum"
     denom = rss_count * sum_t2 - sum_t**2
     summary = {"status": "FAIL" if reason else "PASS", "reason": reason,
-               "exit_code": exit_code, "wall_s": round(time.monotonic() - boot, 3),
+               "exit_code": exit_code, "wall_s": round(clock.wall_s, 3),
+               "suspend_ms": clock.suspend_ns / 1e6 if clock.suspend_ns is not None else None,
                "sample_records": work_samples, "godot_diagnostics": engine_diagnostics,
                "engine": engine_start, "result": result, "free_bytes_by_role": free,
                "rss_post_warmup": {"count": rss_count, "first_bytes": rss_first,

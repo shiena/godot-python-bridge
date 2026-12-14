@@ -4,7 +4,59 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from run import DIAGNOSTIC, Rotating, minimum_free_gib, rss
+from run import DIAGNOSTIC, Rotating, RunClock, minimum_free_gib, rss
+
+
+class RunClockTest(unittest.TestCase):
+    @patch("run.sys.platform", "linux")
+    @patch("run.time")
+    def test_prior_suspend_and_delayed_reads_do_not_fail(self, clock):
+        clock.monotonic_ns.side_effect = [10_000_000_000, 17_000_000_000]
+        clock.clock_gettime_ns.side_effect = [100_000_000_000, 105_000_000_000]
+        run = RunClock()
+        run.check()
+        self.assertEqual(run.suspend_ns, 0)
+        self.assertEqual(run.wall_s, 5)
+        clock.clock_gettime_ns.assert_called_with(clock.CLOCK_BOOTTIME)
+
+    @patch("run.sys.platform", "linux")
+    @patch("run.time")
+    def test_resume_within_watchdog_interval(self, clock):
+        clock.monotonic_ns.side_effect = [0, 100_000_000]
+        clock.clock_gettime_ns.side_effect = [0, 3_100_000_000]
+        run = RunClock()
+        with self.assertRaisesRegex(RuntimeError, "^system_suspend$"):
+            run.check()
+        self.assertEqual(run.suspend_ns, 3_000_000_000)
+        self.assertEqual(run.wall_s, 3.1)
+
+    @patch("run.sys.platform", "linux")
+    @patch("run.time")
+    def test_suspend_threshold_is_cumulative(self, clock):
+        clock.monotonic_ns.side_effect = [0, 100_000_000, 200_000_000]
+        clock.clock_gettime_ns.side_effect = [0, 100_500_000, 201_000_000]
+        run = RunClock()
+        run.check()
+        with self.assertRaisesRegex(RuntimeError, "^system_suspend$"):
+            run.check()
+        self.assertEqual(run.suspend_ns, 1_000_000)
+
+    @patch("run.sys.platform", "linux")
+    @patch("run.time")
+    def test_missing_linux_clock_fails_preflight(self, clock):
+        del clock.CLOCK_BOOTTIME
+        with self.assertRaisesRegex(RuntimeError, "CLOCK_BOOTTIME"):
+            RunClock()
+
+    @patch("run.sys.platform", "win32")
+    @patch("run.time")
+    def test_windows_uses_monotonic_only(self, clock):
+        clock.monotonic_ns.side_effect = [0, 5_000_000_000]
+        run = RunClock()
+        run.check()
+        self.assertIsNone(run.suspend_ns)
+        self.assertEqual(run.wall_s, 5)
+        clock.clock_gettime_ns.assert_not_called()
 
 
 class SupervisorTest(unittest.TestCase):

@@ -55,6 +55,8 @@ jobs:
         with:
           python-version: '3.11'
           architecture: ${{ matrix.arch == 'x86_64' && 'x64' || 'arm64' }}
+      - name: Test the load supervisor
+        run: python -B -m unittest discover -s tests/soak
       - name: Check storage and build native release extension
         shell: bash
         run: |

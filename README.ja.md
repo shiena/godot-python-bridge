@@ -435,6 +435,21 @@ python3 tests/soak/benchmark.py --godot /opt/godot/4.8/godot --python .venv/bin/
 
 `call_bench`は毎回コンパイルする場合、コンパイル済み式を再利用する場合、関数を保持する場合、256件ずつ処理する場合を比較します。出力はチェックサムを検証した9回の計測の中央値（µs/要素）です。[WindowsとLinuxの計測例](tests/soak/RESULTS.md)に、処理時間、キューでの破棄数、メモリ使用量をまとめています。
 
+### Linux専用機で連続稼働を検証する
+
+ビルド後に、NumPyを導入したPython 3.11以降の環境を用意します。次の例では、[systemd-inhibit](https://www.freedesktop.org/software/systemd/man/latest/systemd-inhibit.html)で試験中のスリープを抑止します。実行にはスリープを抑止する権限が必要です。
+
+```bash
+python3 tests/soak/prepare.py bin/soak-project
+systemd-inhibit --what=sleep --mode=block --why="PythonBridge soak test" \
+  python3 tests/soak/run.py --godot /opt/godot/4.8/godot --python .venv/bin/python \
+  --project bin/soak-project --seconds 28800 --out bin/soak-8h
+```
+
+24時間試験では同じプロジェクトを使い、`--seconds 86400 --out bin/soak-24h`を指定します。試験ごとに未使用の出力先を指定し、`summary.json`の`status`で合否を確認します。
+
+Linuxでは、[CLOCK_BOOTTIME](https://docs.python.org/ja/3.11/library/time.html#time.CLOCK_BOOTTIME)と単調時計の経過時間の差から、試験中のサスペンド時間を推定します。累計で1ミリ秒以上を検出すると、監視側は`system_suspend`で試験を不合格にします。`suspend_ms`に推定値を記録します。Windowsではこの判定を行わず、値は`null`です。
+
 ## ライセンス
 
 PythonBridgeは[MITライセンス](LICENSE)で配布します。リリースZIPの`addons/python_bridge/`にPythonBridgeとgodot-cppのライセンスを同梱しています。

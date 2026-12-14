@@ -433,6 +433,21 @@ python3 tests/soak/benchmark.py --godot /opt/godot/4.8/godot --python .venv/bin/
 
 `call_bench` compares compiling each call, reusing compiled lookups, invoking a saved callable and batching 256 items. It reports median microseconds per item across nine checksum-verified rounds. See [sample results for Windows and Linux](tests/soak/RESULTS.md) for timings, queue drops and memory use.
 
+### Run a continuous load test on a dedicated Linux host
+
+After building the extension, prepare a Python 3.11 or later environment with NumPy. This example uses [systemd-inhibit](https://www.freedesktop.org/software/systemd/man/latest/systemd-inhibit.html) to block sleep for the duration of the test. Your account needs permission to acquire the sleep inhibitor.
+
+```bash
+python3 tests/soak/prepare.py bin/soak-project
+systemd-inhibit --what=sleep --mode=block --why="PythonBridge soak test" \
+  python3 tests/soak/run.py --godot /opt/godot/4.8/godot --python .venv/bin/python \
+  --project bin/soak-project --seconds 28800 --out bin/soak-8h
+```
+
+For a 24-hour test, reuse the staged project and pass `--seconds 86400 --out bin/soak-24h`. Use a new output directory for each run. Check `status` in `summary.json` for the final verdict.
+
+On Linux, the supervisor compares elapsed [CLOCK_BOOTTIME](https://docs.python.org/3.11/library/time.html#time.CLOCK_BOOTTIME) and monotonic time to estimate cumulative time spent suspended. It records the estimate in `suspend_ms` and fails the run with `system_suspend` at 1 ms or more. Windows skips this check and reports `null`.
+
 ## License
 
 PythonBridge uses the [MIT License](LICENSE). The release ZIP includes the licenses for PythonBridge and godot-cpp in `addons/python_bridge/`.
