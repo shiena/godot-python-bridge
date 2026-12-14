@@ -30,14 +30,14 @@ for version in 3.11 3.12 3.13; do
     venv=".venv/linux-$arch-$version"
     uv venv --allow-existing --python "$version" "$venv"
     python="$venv/bin/python"
-    uv pip install --python "$python" numpy==2.3.5
+    uv pip install --python "$python" numpy==2.3.5 packaging==26.3
     prefix=$("$python" -I -c 'import sys; print(sys.base_prefix)')
     runtime=$("$python" -I -c 'import sysconfig as s, os; print(os.path.join(s.get_config_var("LIBDIR"), s.get_config_var("INSTSONAME")))')
     packages=$("$python" -I -c 'import sysconfig; print(sysconfig.get_path("platlib"))')
     test -f "$runtime"
     for editor in "$@"; do
         echo "$editor / CPython $version"
-        for script in runtime_config_test runtime_test test objects interop deferred logging_test jobs threads bench; do
+        for script in runtime_config_test packages_test runtime_test test objects interop deferred logging_test jobs threads bench; do
             sha256sum --check --status <<< "$checksum"
             log="$project/output.log"
             script_args=("$runtime" "$packages")

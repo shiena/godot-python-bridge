@@ -24,6 +24,40 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="check_packages">
+			<return type="Dictionary" />
+			<param index="0" name="requirements" type="Array" />
+			<description>
+				Checks distribution versions and environment markers using the packaging library. Returns ok, packages and problems. Does not install dependencies.
+			</description>
+		</method>
+		<method name="check_requirements">
+			<return type="Dictionary" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Reads one requirement per line with [FileAccess] and runs [method check_packages]. Comments and blank lines are ignored. URLs, extras and pip options are unsupported.
+			</description>
+		</method>
+		<method name="check_imports">
+			<return type="Dictionary" />
+			<param index="0" name="names" type="Array" />
+			<description>
+				Imports trusted module names. Returns ok, packages and problems with messages and tracebacks. Module initialization code can run.
+			</description>
+		</method>
+		<method name="installed_packages">
+			<return type="Dictionary" />
+			<description>
+				Maps installed distribution names to versions using importlib.metadata.
+			</description>
+		</method>
+		<method name="diagnostics">
+			<return type="Dictionary" />
+			<param index="0" name="redact_paths" type="bool" default="true" />
+			<description>
+				Reports Godot and Python versions, environment type, packages and resource counts. Omits python_home, python_library and sys_path by default.
+			</description>
+		</method>
 		<method name="address" qualifiers="const">
 			<return type="int" />
 			<description>

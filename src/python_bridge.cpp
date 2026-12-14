@@ -405,6 +405,11 @@ bool PythonBridge::remove_var(String name) {
 }
 
 void PythonBridge::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("check_requirements", "path"), &PythonBridge::check_requirements);
+    ClassDB::bind_method(D_METHOD("check_packages", "requirements"), &PythonBridge::check_packages);
+    ClassDB::bind_method(D_METHOD("check_imports", "names"), &PythonBridge::check_imports);
+    ClassDB::bind_method(D_METHOD("installed_packages"), &PythonBridge::installed_packages);
+    ClassDB::bind_method(D_METHOD("diagnostics", "redact_paths"), &PythonBridge::diagnostics, DEFVAL(true));
     ClassDB::bind_method(D_METHOD("get_function", "expression"), &PythonBridge::get_function);
     ClassDB::bind_method(D_METHOD("set_cache_function_lookups", "enabled"), &PythonBridge::set_cache_function_lookups);
     ClassDB::bind_method(D_METHOD("get_cache_function_lookups"), &PythonBridge::get_cache_function_lookups);

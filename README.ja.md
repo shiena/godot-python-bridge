@@ -360,6 +360,23 @@ var result: PythonBuffer = py.with_gil(func():
 
 `np.sin()`は出力用の配列を新たに作成します。NumPyはコールバック内でもGILを解放する場合があります。スコープだけでは共有データの排他制御を保証できません。`Callable`が無効な場合は`null`を返します。Pythonの例外は各メソッドの戻り値と`last_error()`で確認します。
 
+## Python の依存関係を確認する
+
+`check_packages` と `check_requirements` を使う場合は、使用する Python 環境に `packaging` をインストールしてください。両メソッドは配布パッケージの情報を確認します。自動インストールは行いません。ファイルには依存関係を 1 行に 1 件ずつ記述します。バージョン条件、環境マーカー、コメントが使えます。URL、extras、pip オプションには対応していません。
+
+`check_imports` はモジュールのコードを実行するため、信頼できるモジュール名だけを渡してください。`installed_packages()` は配布名とバージョンの辞書を返します。`diagnostics()` は既定で Python のホーム、ライブラリ、検索パスを省略します。共有前にパッケージ一覧を確認してください。ローカルでパスも調べるには `diagnostics(false)` を使います。
+
+```gdscript
+var py := PythonBridge.new()
+var report := py.check_packages(["numpy>=2,<3"])
+# Alternatively, use py.check_requirements("res://requirements.txt").
+if report.ok:
+    report = py.check_imports(["numpy"])
+for problem in report.problems:
+    push_error(problem.message)
+print(JSON.stringify(py.diagnostics()))
+```
+
 ## エラーの原因を調べる
 
 | 症状 | 確認すること |

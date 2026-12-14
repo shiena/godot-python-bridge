@@ -35,6 +35,8 @@ class PythonBridge : public godot::RefCounted {
     godot::String error;
     godot::Ref<PythonException> exception;
 
+    godot::Variant run_tool(const char *source, const char *action, const godot::Variant &input, PyObject *target = nullptr);
+    godot::Dictionary check_dependencies(const char *action, const godot::Variant &input);
     void clear_error();
     godot::Ref<PythonObject> wrap(PyObject *owned);
     PyObject *call(PyObject *fn, const godot::Array &args, const godot::Dictionary &kwargs);
@@ -87,6 +89,11 @@ public:
     godot::String platform() const;
     godot::String architecture() const;
     godot::Dictionary runtime_info() const;
+    godot::Dictionary check_requirements(godot::String path);
+    godot::Dictionary check_packages(godot::Array requirements);
+    godot::Dictionary check_imports(godot::Array names);
+    godot::Dictionary installed_packages();
+    godot::Dictionary diagnostics(bool redact_paths);
     bool has_module(godot::String name);
     godot::String module_version(godot::String name);
     godot::Ref<PythonException> last_exception() const;

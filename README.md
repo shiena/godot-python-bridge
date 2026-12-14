@@ -358,6 +358,23 @@ var result: PythonBuffer = py.with_gil(func():
 
 `np.sin()` creates a new output array. NumPy can release the GIL inside the callback, so the scope alone cannot protect shared data. An invalid `Callable` returns `null`. Check each method’s return value and `last_error()` for Python exceptions.
 
+## Check Python dependencies
+
+Install `packaging` in the selected Python environment to use `check_packages` or `check_requirements`. Both check distribution metadata without installing anything. Use one requirement per line. Version constraints, environment markers and comments are supported. URLs, extras and pip options are unsupported.
+
+`check_imports` runs module code, so only pass trusted import names. `installed_packages()` maps distribution names to versions. `diagnostics()` omits the Python home, library and search paths by default. Review the package list before sharing the report. Use `diagnostics(false)` for local debugging.
+
+```gdscript
+var py := PythonBridge.new()
+var report := py.check_packages(["numpy>=2,<3"])
+# Alternatively, use py.check_requirements("res://requirements.txt").
+if report.ok:
+    report = py.check_imports(["numpy"])
+for problem in report.problems:
+    push_error(problem.message)
+print(JSON.stringify(py.diagnostics()))
+```
+
 ## Troubleshoot common errors
 
 | Symptom | What to check |

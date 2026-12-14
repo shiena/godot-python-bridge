@@ -29,7 +29,7 @@ try {
         uv venv --allow-existing --python $version $venv
         if ($LASTEXITCODE) { throw "Cannot create $venv" }
         $python = "$venv/Scripts/python.exe"
-        uv pip install --python $python numpy==2.3.5
+        uv pip install --python $python numpy==2.3.5 packaging==26.3
         if ($LASTEXITCODE) { throw "NumPy installation failed" }
         $prefix = & $python -I -c "import sys; print(sys.base_prefix)"
         if ($LASTEXITCODE) { throw "Cannot query $python" }
@@ -63,7 +63,7 @@ try {
             Write-Host "Godot $godot / CPython $version"
             $configPath = if ($Embedded[$version]) { $runtime } else { (Resolve-Path $venv).Path }
             $packages = (Resolve-Path "$venv/Lib/site-packages").Path
-            foreach ($script in "runtime_config_test.gd", "test.gd", "objects.gd", "interop.gd", "deferred.gd", "logging_test.gd", "jobs.gd", "threads.gd", "bench.gd") {
+            foreach ($script in "runtime_config_test.gd", "packages_test.gd", "test.gd", "objects.gd", "interop.gd", "deferred.gd", "logging_test.gd", "jobs.gd", "threads.gd", "bench.gd") {
                 if ((Get-FileHash "$bin/python_bridge.dll").Hash -ne $hash) { throw "Bridge DLL changed" }
                 $output = & $editor --headless --path $project --script $script -- $packages $configPath 2>&1 | Out-String -Stream
                 $output | Write-Output
