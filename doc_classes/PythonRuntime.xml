@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PythonRuntime" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Configures the shared CPython interpreter before its first use.
+	</brief_description>
+	<description>
+		Use absolute filesystem paths. All bridges in a process use the same interpreter. Without an explicit configuration, the bridge uses its environment variables.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="configure" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="options" type="Dictionary" />
+			<description>
+				Accepts [code]home[/code] or [code]venv[/code], an optional versioned [code]library[/code] and an array of [code]paths[/code]. A library alone can identify the installation. Rejects changes after initialization. Failed validation preserves the previous configuration.
+			</description>
+		</method>
+		<method name="detect" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Inspects a Python installation or venv without initializing Python. Returns valid, type, architecture, version, home, venv, library and paths, or valid=false and error.
+			</description>
+		</method>
+		<method name="get_config" qualifiers="static">
+			<return type="Dictionary" />
+			<description>
+				Returns a copy of the explicit configuration or an empty dictionary when using environment variables.
+			</description>
+		</method>
+		<method name="is_initialized" qualifiers="static">
+			<return type="bool" />
+			<description>
+				Returns true after the bridge initializes the interpreter.
+			</description>
+		</method>
+		<method name="last_error" qualifiers="static">
+			<return type="String" />
+			<description>
+				Returns the error from the last configure or validate call.
+			</description>
+		</method>
+		<method name="validate" qualifiers="static">
+			<return type="bool" />
+			<description>
+				Checks the configured library header, standard library and search paths without loading Python. This does not check native dependencies.
+			</description>
+		</method>
+	</methods>
+</class>

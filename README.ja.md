@@ -98,6 +98,19 @@ WindowsではDLLのパスと`PYTHONHOME`を両方とも省略すると、`python
 - **仮想環境**ではベースのPythonの共有ライブラリを使います。`PYTHONBRIDGE_PATH`に仮想環境のWindowsの`Lib/site-packages`またはLinuxの`lib/python3.X/site-packages`を追加します。
 - **Windows埋め込み版**では、パッケージ全体を任意のフォルダーに展開します。`PYTHONNET_PYDLL`にバージョン番号付きのDLLを指定します。標準ライブラリのZIPと`._pth`はDLLと同じ場所に残します。`PYTHONBRIDGE_PATH`を使えば`._pth`の編集は不要です。配布時はPython環境と外部モジュールをGodotのPCKの外に置きます。
 
+### GDScriptでPython環境を設定する
+
+最初のブリッジを作成する前に`PythonRuntime.configure()`を呼びます。パスは実ファイルの絶対パスで指定します。通常版、Conda環境、Windows埋め込み版には`home`を使います。venvやuvの仮想環境には`venv`を使います。`pyvenv.cfg`からベース環境を特定し、追加パスの後に仮想環境のsite-packagesを登録します。
+
+```gdscript
+if not PythonRuntime.configure({"venv": "C:/MyApp/.venv", "paths": ["C:/MyApp/scripts"]}):
+    push_error(PythonRuntime.last_error())
+    return
+var py := PythonBridge.new()
+```
+
+`PythonRuntime.detect(path)`でPythonを起動せずに環境を調べられます。`valid`が偽なら`error`を確認します。ライブラリの候補が複数ある場合は、バージョン番号付きのDLLまたはlibpythonの絶対パスを`library`に指定します。明示設定はブリッジの環境変数より優先されます。`get_config()`は設定のコピーを返します。`validate()`は設定済みのパスとライブラリのヘッダーを検査します。設定に失敗しても直前の有効な設定が残ります。`is_initialized()`が真になった後に環境を切り替えるには、ゲームを再起動します。
+
 ### 実行環境を確認する
 
 `py.runtime_info()`でブリッジのバージョン、OS、CPU、Pythonのバージョン、共有ライブラリ、インストール先、検索パスを確認できます。`py.is_initialized()`が失敗を示した場合も、`runtime_info()`を呼び出す前の`py.last_error()`が残ります。

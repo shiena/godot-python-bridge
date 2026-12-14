@@ -4,6 +4,7 @@
 #include "godot_proxy.hpp"
 #include "python_deferred.hpp"
 #include "python_job.hpp"
+#include "runtime_config.hpp"
 
 #include <godot_cpp/godot.hpp>
 
@@ -12,6 +13,7 @@ using namespace godot;
 void initialize_bridge(ModuleInitializationLevel level) {
     if (level == MODULE_INITIALIZATION_LEVEL_SCENE) {
         GodotProxy::initialize();
+        GDREGISTER_ABSTRACT_CLASS(PythonRuntime);
         GDREGISTER_ABSTRACT_CLASS(PythonException);
         GDREGISTER_CLASS(PythonBuffer);
         GDREGISTER_ABSTRACT_CLASS(PythonObject);

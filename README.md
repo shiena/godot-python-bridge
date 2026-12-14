@@ -98,6 +98,19 @@ On Windows, if neither DLL setting is present, the bridge looks for `python3.dll
 - **Virtual environment:** Use the base interpreter's shared library. Add the virtual environment's `Lib/site-packages` (Windows) or `lib/python3.X/site-packages` (Linux) directory to `PYTHONBRIDGE_PATH`.
 - **Windows embeddable package:** Extract the complete package into a directory of your choice. Point `PYTHONNET_PYDLL` to its versioned DLL. Keep the standard library ZIP and `._pth` file together with the DLL. You can use `PYTHONBRIDGE_PATH` without editing `._pth`. Keep the runtime and external modules outside the Godot PCK.
 
+### Configure Python from GDScript
+
+Call `PythonRuntime.configure()` before creating the first bridge. Use absolute paths on disk. For a standard installation, a Conda prefix or a Windows embeddable package, use `home`. For a venv or uv environment, use `venv` instead. The bridge reads `pyvenv.cfg` and adds the environment’s site-packages after your extra paths.
+
+```gdscript
+if not PythonRuntime.configure({"venv": "C:/MyApp/.venv", "paths": ["C:/MyApp/scripts"]}):
+    push_error(PythonRuntime.last_error())
+    return
+var py := PythonBridge.new()
+```
+
+Use `PythonRuntime.detect(path)` to inspect a directory without starting Python. Check `valid` and read `error` on failure. If detection finds multiple libraries, specify the absolute path to a versioned DLL or libpython in `library`. Explicit settings take precedence over the bridge’s environment variables. `get_config()` returns a copy. `validate()` checks the explicit paths and library header. A failed configuration leaves the last valid settings intact. Once `is_initialized()` returns true, restart the game process to switch environments.
+
 ### Check the runtime
 
 Call `py.runtime_info()` for the bridge version, platform, CPU architecture, Python version, library, base prefix and search paths. Check `py.is_initialized()` first. If initialization failed, `runtime_info()` preserves `py.last_error()`.

@@ -1,4 +1,5 @@
 #include "python_runtime.hpp"
+#include "runtime_config.hpp"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -62,7 +63,11 @@ constexpr auto path_separator = L':';
 
 // Explicit application paths also work with an isolated Windows ._pth file.
 bool add_application_paths() {
-    std::wstring paths = environment(L"PYTHONBRIDGE_PATH");
+    std::wstring paths = config.library.empty() ? environment(L"PYTHONBRIDGE_PATH") : L"";
+    for (auto &path : config.paths) {
+        if (!paths.empty()) paths += path_separator;
+        paths += String::utf8(path.generic_u8string().c_str()).wide_string().get_data();
+    }
     PyObject *search = PySys_GetObject("path");
     if (!search) return false;
     while (!paths.empty()) {
@@ -83,7 +88,7 @@ bool add_application_paths() {
 }
 
 String load_runtime() {
-    fs::path dll = runtime_path();
+    fs::path dll = config.library.empty() ? runtime_path() : config.library;
 #ifdef _WIN32
     if (!dll.is_absolute()) return "Set PYTHONNET_PYDLL to an absolute Python DLL path";
     dll.make_preferred();
@@ -123,7 +128,7 @@ String load_runtime() {
         state = PyGILState_Ensure();
     } else {
 #ifdef _WIN32
-        const auto root = dll.parent_path();
+        const auto root = config.home.empty() ? dll.parent_path() : config.home;
         const auto tag = "python3" + std::to_string(minor);
         // Py_SetPythonHome overrides Windows ._pth discovery.
         auto pth = root / (tag + "._pth");
@@ -140,7 +145,8 @@ String load_runtime() {
         const char *configured = std::getenv("PYTHONHOME");
         const auto lib = "python3." + std::to_string(minor);
         auto root = dll.parent_path().parent_path();
-        if (configured && *configured) root = configured;
+        if (!config.home.empty()) root = config.home;
+        else if (configured && *configured) root = configured;
         else if (root.filename() == "lib") root = root.parent_path();
         std::error_code ec;
         if (!root.is_absolute() || !fs::is_regular_file(root / "lib" / lib / "encodings" / "__init__.py", ec)) {
@@ -171,9 +177,7 @@ godot::String library_path() {
 }
 
 godot::String initialize() {
-    static std::mutex mutex;
-    static bool ready = false;
-    std::lock_guard guard(mutex);
+    std::lock_guard guard(runtime_mutex);
     if (ready) return {};
     auto error = load_runtime();
     ready = error.is_empty();
