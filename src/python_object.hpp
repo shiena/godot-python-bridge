@@ -12,6 +12,8 @@ class PythonObject : public godot::RefCounted {
     template<class Result, class Operation>
     Result access(Operation operation) const;
 
+    godot::Variant inspect_object(const char *action) const;
+
 protected:
     static void _bind_methods();
 
@@ -23,6 +25,15 @@ public:
     godot::Ref<PythonObject> iter_get(godot::Array state) const;
     godot::Variant to_variant() const;
     godot::Dictionary as_dictionary() const;
+    godot::Array get_members() const;
+    godot::Array get_methods() const;
+    godot::Array get_classes() const;
+    godot::Dictionary get_signature() const;
+    godot::String get_docstring() const;
+    godot::Dictionary get_annotations() const;
+    bool is_python_class() const;
+    bool is_module() const;
+    godot::Dictionary describe() const;
     bool is_callable() const;
     bool is_iterable() const;
     bool is_instance(const godot::Ref<PythonObject> &type) const;

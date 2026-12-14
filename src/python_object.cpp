@@ -81,6 +81,15 @@ void PythonObject::_bind_methods() {
     ClassDB::bind_method(D_METHOD("_iter_get", "state"), &PythonObject::iter_get);
     ClassDB::bind_method(D_METHOD("to_variant"), &PythonObject::to_variant);
     ClassDB::bind_method(D_METHOD("as_dictionary"), &PythonObject::as_dictionary);
+    ClassDB::bind_method(D_METHOD("get_members"), &PythonObject::get_members);
+    ClassDB::bind_method(D_METHOD("get_methods"), &PythonObject::get_methods);
+    ClassDB::bind_method(D_METHOD("get_classes"), &PythonObject::get_classes);
+    ClassDB::bind_method(D_METHOD("get_signature"), &PythonObject::get_signature);
+    ClassDB::bind_method(D_METHOD("get_docstring"), &PythonObject::get_docstring);
+    ClassDB::bind_method(D_METHOD("get_annotations"), &PythonObject::get_annotations);
+    ClassDB::bind_method(D_METHOD("is_python_class"), &PythonObject::is_python_class);
+    ClassDB::bind_method(D_METHOD("is_module"), &PythonObject::is_module);
+    ClassDB::bind_method(D_METHOD("describe"), &PythonObject::describe);
     ClassDB::bind_method(D_METHOD("is_callable"), &PythonObject::is_callable);
     ClassDB::bind_method(D_METHOD("is_iterable"), &PythonObject::is_iterable);
     ClassDB::bind_method(D_METHOD("is_instance", "type"), &PythonObject::is_instance);

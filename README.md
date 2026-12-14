@@ -358,6 +358,24 @@ var result: PythonBuffer = py.with_gil(func():
 
 `np.sin()` creates a new output array. NumPy can release the GIL inside the callback, so the scope alone cannot protect shared data. An invalid `Callable` returns `null`. Check each method’s return value and `last_error()` for Python exceptions.
 
+## Inspect Python objects
+
+Use `is_python_class()` and `is_module()` to identify classes and modules. Use `get_members()` to list public names and kinds without reading property values. `get_methods()` and `get_classes()` include signatures. `describe()` collects these lists, properties, documentation and annotations. Only inspect trusted objects because Python can run custom hooks.
+
+For a bound method, `get_signature()` omits `self`. Some native functions return `available = false`. Annotations and defaults are display strings. Check `has_default` to distinguish a missing default from `None`. Use `get_docstring()` and `get_annotations()` for individual fields.
+
+```gdscript
+var py := PythonBridge.new()
+var math_module := py.import_module("math")
+if math_module != null and math_module.is_module():
+    var sqrt_fn := math_module.get_attr("sqrt")
+    print(sqrt_fn.get_docstring())
+    var sig := sqrt_fn.get_signature()
+    if sig.available:
+        for param in sig.parameters:
+            print(param.name, " ", param.kind)
+```
+
 ## Check Python dependencies
 
 Install `packaging` in the selected Python environment to use `check_packages` or `check_requirements`. Both check distribution metadata without installing anything. Use one requirement per line. Version constraints, environment markers and comments are supported. URLs, extras and pip options are unsupported.

@@ -360,6 +360,24 @@ var result: PythonBuffer = py.with_gil(func():
 
 `np.sin()`は出力用の配列を新たに作成します。NumPyはコールバック内でもGILを解放する場合があります。スコープだけでは共有データの排他制御を保証できません。`Callable`が無効な場合は`null`を返します。Pythonの例外は各メソッドの戻り値と`last_error()`で確認します。
 
+## Python オブジェクトの使い方を調べる
+
+`is_python_class()` と `is_module()` でクラスとモジュールを判別できます。`get_members()` はプロパティの値を読み取らず、公開メンバーの名前と種類を列挙します。`get_methods()` と `get_classes()` では引数情報も取得できます。`describe()` はこれらの一覧、プロパティ、説明文、型注釈をまとめて返します。Python 側のフックが実行される場合があるため、信頼できるオブジェクトに使ってください。
+
+インスタンスに結び付いたメソッドでは、`get_signature()` の引数一覧から `self` が省かれます。引数情報を公開していないネイティブ関数では `available` が `false` になります。型注釈と既定値は表示用の文字列です。既定値の有無は `has_default` で判定できます。説明文と型注釈だけを調べるには `get_docstring()` と `get_annotations()` が使えます。
+
+```gdscript
+var py := PythonBridge.new()
+var math_module := py.import_module("math")
+if math_module != null and math_module.is_module():
+    var sqrt_fn := math_module.get_attr("sqrt")
+    print(sqrt_fn.get_docstring())
+    var sig := sqrt_fn.get_signature()
+    if sig.available:
+        for param in sig.parameters:
+            print(param.name, " ", param.kind)
+```
+
 ## Python の依存関係を確認する
 
 `check_packages` と `check_requirements` を使う場合は、使用する Python 環境に `packaging` をインストールしてください。両メソッドは配布パッケージの情報を確認します。自動インストールは行いません。ファイルには依存関係を 1 行に 1 件ずつ記述します。バージョン条件、環境マーカー、コメントが使えます。URL、extras、pip オプションには対応していません。

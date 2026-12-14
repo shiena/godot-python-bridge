@@ -37,7 +37,7 @@ for version in 3.11 3.12 3.13; do
     test -f "$runtime"
     for editor in "$@"; do
         echo "$editor / CPython $version"
-        for script in runtime_config_test packages_test runtime_test test objects interop deferred logging_test jobs threads bench; do
+        for script in runtime_config_test packages_test inspection_test runtime_test test objects interop deferred logging_test jobs threads bench; do
             sha256sum --check --status <<< "$checksum"
             log="$project/output.log"
             script_args=("$runtime" "$packages")

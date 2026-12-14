@@ -20,6 +20,60 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="get_members" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Lists public members as name and kind records using static lookup. Property getters are not called.
+			</description>
+		</method>
+		<method name="get_methods" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Lists public functions and methods with signatures. Static lookup may include self or cls.
+			</description>
+		</method>
+		<method name="get_classes" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Lists public classes with constructor signatures.
+			</description>
+		</method>
+		<method name="get_signature" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns available, parameters and return_annotation. Default values and annotations are display strings. Some native callables have no signature.
+			</description>
+		</method>
+		<method name="get_docstring" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the cleaned Python docstring or an empty string.
+			</description>
+		</method>
+		<method name="get_annotations" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns annotation names and display strings without resolving string references.
+			</description>
+		</method>
+		<method name="is_python_class" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether this object is a Python class.
+			</description>
+		</method>
+		<method name="is_module" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether this object is a Python module.
+			</description>
+		</method>
+		<method name="describe" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns name, module, kind, docstring, signature, annotations, members, methods, classes and properties. Inspect trusted code only. Python introspection can run custom hooks.
+			</description>
+		</method>
 		<method name="as_array" qualifiers="const">
 			<return type="Array" />
 			<description>
