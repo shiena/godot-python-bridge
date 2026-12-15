@@ -386,6 +386,12 @@ Use `generator.generate_config(py, "res://python_bridge.json")` with the followi
 
 Generated `##` comments expose module and function docstrings to Godot. The generator recognizes common Google, NumPy and Sphinx parameter sections. Set `documentation` to `false` in JSON to omit comments.
 
+Enable PythonBridge in Project Settings → Plugins. Choose Project → Tools → Generate Python wrappers and select the JSON file. A separate Godot process runs the command below. The optional `runtime` object accepts `PythonRuntime.configure` options. Use absolute paths. Append `--check` for a read-only CI check that exits with a nonzero status on drift.
+
+```sh
+godot --headless --path . --script res://addons/python_bridge/generate.gd -- --config res://python_bridge.json
+```
+
 ## Inspect Python objects
 
 Use `is_python_class()` and `is_module()` to identify classes and modules. Use `get_members()` to list public names and kinds without reading property values. `get_methods()` and `get_classes()` include signatures. `describe()` collects these lists, properties, documentation and annotations. Only inspect trusted objects because Python can run custom hooks.

@@ -45,7 +45,9 @@ func _comments(doc: String, params := "") -> String:
 ## Per-function overrides keyed by Python name. Only listed functions are exported when nonempty.
 var functions: Dictionary = {}
 
-## Reads a JSON file with module, output and optional functions. Returns the generated path.
+## Reads module, output, functions and documentation. Returns the generated path.
+## With [param check], fails if the script is absent or outdated without writing a file.
+## The editor menu and generate.gd also support a runtime configuration before initialization.
 func generate_config(py: PythonBridge, path: String, check := false) -> String:
 	var settings = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not settings is Dictionary or not settings.get("module") is String or not settings.get("output") is String or not settings.get("functions", {}) is Dictionary:
@@ -189,7 +191,8 @@ func _init(py: PythonBridge) -> void:
 	if not missing.is_empty():
 		return _fail("Unknown functions: " + str(missing))
 	var script := GDScript.new()
-	script.source_code = source
+	# A cached global class would collide with this temporary script.
+	script.source_code = source.replace("class_name " + wrapper + "\n", "")
 	if script.reload() != OK:
 		return _fail("Cannot compile wrapper for " + module_name)
 	return source
@@ -200,6 +203,10 @@ func generate_module(py: PythonBridge, module_name: String, output: String, chec
 	if source.is_empty():
 		return ""
 	var path := output.path_join(module_name.replace(".", "_") + ".gd")
+	var wrapper := module_name.replace(".", "_").to_pascal_case()
+	for entry in ProjectSettings.get_global_class_list():
+		if entry["class"] == wrapper and entry.path != path:
+			return _fail("Class already defined in " + entry.path)
 	if check:
 		if FileAccess.file_exists(path) and FileAccess.get_file_as_string(path) == source:
 			return path

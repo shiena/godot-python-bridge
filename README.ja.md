@@ -388,6 +388,12 @@ if path.is_empty():
 
 モジュールと関数の docstring を Godot ヘルプ用の `##` コメントに変換します。Google、NumPy、Sphinx 形式の一般的な引数説明に対応します。JSON で `documentation` を `false` にすると省略できます。
 
+プロジェクト設定の「プラグイン」で PythonBridge を有効にし、プロジェクト → ツール → Generate Python wrappers から JSON を選択します。別プロセスで次のコマンドを実行します。JSON の `runtime` には `PythonRuntime.configure` と同じ設定を指定できます。パスは絶対パスを使います。末尾に `--check` を付けると書き込まずに比較し、差分があれば終了コードが非ゼロになります。
+
+```sh
+godot --headless --path . --script res://addons/python_bridge/generate.gd -- --config res://python_bridge.json
+```
+
 ## Python オブジェクトの使い方を調べる
 
 `is_python_class()` と `is_module()` でクラスとモジュールを判別できます。`get_members()` はプロパティの値を読み取らず、公開メンバーの名前と種類を列挙します。`get_methods()` と `get_classes()` では引数情報も取得できます。`describe()` はこれらの一覧、プロパティ、説明文、型注釈をまとめて返します。Python 側のフックが実行される場合があるため、信頼できるオブジェクトに使ってください。
