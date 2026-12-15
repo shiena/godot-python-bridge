@@ -137,7 +137,7 @@ jobs:
           for binary in python_bridge.dll libpython_bridge.x86_64.so libpython_bridge.arm64.so; do
             test -s "$addon/bin/$binary"
           done
-          cp demo/addons/python_bridge/{*.gdextension*,plugin.cfg,python_bridge_plugin.gd*} "$addon/"
+          cp demo/addons/python_bridge/{*.gdextension*,plugin.cfg,*.gd,*.gd.uid} "$addon/"
           cp LICENSE "$addon/"
           cp godot-cpp/LICENSE.md "$addon/LICENSE.godot-cpp.md"
           cp LICENSE README.md README.ja.md dist/

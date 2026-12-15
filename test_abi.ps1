@@ -41,6 +41,7 @@ try {
         $bin = "$addon/bin"
         New-Item -Type Directory -Path $bin -Force | Out-Null
         Copy-Item demo/project.godot $project -Force
+        Copy-Item demo/addons/python_bridge/*.gd $addon -Force
         Copy-Item demo/addons/python_bridge/*.gdextension $addon -Force
         Copy-Item $dll $bin -Force
         if ($Embedded[$version]) {
@@ -63,7 +64,7 @@ try {
             Write-Host "Godot $godot / CPython $version"
             $configPath = if ($Embedded[$version]) { $runtime } else { (Resolve-Path $venv).Path }
             $packages = (Resolve-Path "$venv/Lib/site-packages").Path
-            foreach ($script in "runtime_config_test.gd", "packages_test.gd", "inspection_test.gd", "test.gd", "objects.gd", "interop.gd", "deferred.gd", "logging_test.gd", "jobs.gd", "threads.gd", "bench.gd") {
+            foreach ($script in "runtime_config_test.gd", "packages_test.gd", "inspection_test.gd", "wrapper_test.gd", "test.gd", "objects.gd", "interop.gd", "deferred.gd", "logging_test.gd", "jobs.gd", "threads.gd", "bench.gd") {
                 if ((Get-FileHash "$bin/python_bridge.dll").Hash -ne $hash) { throw "Bridge DLL changed" }
                 $output = & $editor --headless --path $project --script $script -- $packages $configPath 2>&1 | Out-String -Stream
                 $output | Write-Output

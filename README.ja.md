@@ -360,6 +360,17 @@ var result: PythonBuffer = py.with_gil(func():
 
 `np.sin()`は出力用の配列を新たに作成します。NumPyはコールバック内でもGILを解放する場合があります。スコープだけでは共有データの排他制御を保証できません。`Callable`が無効な場合は`null`を返します。Pythonの例外は各メソッドの戻り値と`last_error()`で確認します。
 
+## モジュールのラッパーを生成する
+
+開発時に初期化済みの `PythonBridge` を `py` として渡します。信頼できるモジュールだけを指定し、API の変更時に再生成します。
+
+```gdscript
+var generator := PythonWrapperGenerator.new()
+var path := generator.generate_module(py, "scanner", "res://generated")
+if path.is_empty():
+    push_error(generator.last_error)
+```
+
 ## Python オブジェクトの使い方を調べる
 
 `is_python_class()` と `is_module()` でクラスとモジュールを判別できます。`get_members()` はプロパティの値を読み取らず、公開メンバーの名前と種類を列挙します。`get_methods()` と `get_classes()` では引数情報も取得できます。`describe()` はこれらの一覧、プロパティ、説明文、型注釈をまとめて返します。Python 側のフックが実行される場合があるため、信頼できるオブジェクトに使ってください。

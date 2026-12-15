@@ -21,7 +21,7 @@ addon=addons/python_bridge
 library=$addon/bin/libpython_bridge.$arch.so
 mkdir -p "$project/$addon/bin" "$project/.godot"
 cp demo/*.gd demo/project.godot "$project/"
-cp demo/$addon/*.gdextension "$project/$addon/"
+cp demo/$addon/*.gd demo/$addon/*.gdextension "$project/$addon/"
 cp "demo/$library" "$project/$library"
 echo "res://$addon/python_bridge.gdextension" > "$project/.godot/extension_list.cfg"
 checksum=$(sha256sum "$project/$library")
@@ -37,7 +37,7 @@ for version in 3.11 3.12 3.13; do
     test -f "$runtime"
     for editor in "$@"; do
         echo "$editor / CPython $version"
-        for script in runtime_config_test packages_test inspection_test runtime_test test objects interop deferred logging_test jobs threads bench; do
+        for script in runtime_config_test packages_test inspection_test wrapper_test runtime_test test objects interop deferred logging_test jobs threads bench; do
             sha256sum --check --status <<< "$checksum"
             log="$project/output.log"
             script_args=("$runtime" "$packages")

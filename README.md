@@ -358,6 +358,17 @@ var result: PythonBuffer = py.with_gil(func():
 
 `np.sin()` creates a new output array. NumPy can release the GIL inside the callback, so the scope alone cannot protect shared data. An invalid `Callable` returns `null`. Check each method’s return value and `last_error()` for Python exceptions.
 
+## Generate module wrappers
+
+Run this during development with an initialized `PythonBridge` named `py`. Only import trusted modules. Regenerate when the API changes.
+
+```gdscript
+var generator := PythonWrapperGenerator.new()
+var path := generator.generate_module(py, "scanner", "res://generated")
+if path.is_empty():
+    push_error(generator.last_error)
+```
+
 ## Inspect Python objects
 
 Use `is_python_class()` and `is_module()` to identify classes and modules. Use `get_members()` to list public names and kinds without reading property values. `get_methods()` and `get_classes()` include signatures. `describe()` collects these lists, properties, documentation and annotations. Only inspect trusted objects because Python can run custom hooks.
