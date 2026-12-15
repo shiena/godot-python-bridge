@@ -13,12 +13,69 @@ func _reserved(id: String) -> bool:
 	var words := "if elif else for while match when break continue pass return class class_name extends is in as self signal func static const enum var breakpoint preload await yield assert void true false null super trait namespace abstract and or not PI TAU INF NAN"
 	return not id.is_valid_identifier() or ClassDB.class_has_method("RefCounted", id) or id in words.split(" ")
 
+const TYPES := {"int": "int", "bool": "bool", "float": "float", "str": "String",
+	"list": "Array", "dict": "Dictionary", "None": "void"}
+
+func _literal(value: String) -> String:
+	if value in ["True", "False"]:
+		return value.to_lower()
+	if value == "None":
+		return "null"
+	if value.is_valid_float():
+		return value
+	if value.length() >= 2 and value[0] in ["'", '"'] and not "\\" in value:
+		return JSON.stringify(value.substr(1, value.length() - 2))
+	return ""
+
+func _arguments(sig: Dictionary) -> Array:
+	var generic := ["args: Array = [], kwargs: Dictionary = {}", "args", "kwargs"]
+	if not sig.available:
+		return generic
+	var params := []
+	var args := []
+	var kwargs := []
+	var optional := false
+	for p in sig.parameters:
+		if p.kind in ["VAR_POSITIONAL", "VAR_KEYWORD"] or (optional and not p.has_default):
+			return generic
+		var id: String = p.name
+		if _reserved(id) or id in ["_module", "_py", "_result"]:
+			id = "arg_" + id
+		var hint: String = TYPES.get(p.annotation, "Variant")
+		var suffix := ""
+		if p.has_default:
+			optional = true
+			var literal := _literal(p.default)
+			if literal.is_empty():
+				return generic
+			if literal == "null":
+				hint = "Variant"
+			suffix = " = " + literal
+		params.append(id + ": " + hint + suffix)
+		if p.kind == "KEYWORD_ONLY":
+			kwargs.append(JSON.stringify(p.name) + ": " + id)
+		else:
+			args.append(id)
+	return [", ".join(params), "[" + ", ".join(args) + "]", "{" + ", ".join(kwargs) + "}"]
+
+func _body(hint: String) -> String:
+	if hint == "void":
+		return ""
+	var fallback: String = {"Variant": "null", "String": '""', "int": "0", "float": "0.0",
+		"bool": "false", "Array": "[]", "Dictionary": "{}"}.get(hint, "null")
+	return "\treturn _result.to_variant() if _result != null else " + fallback + "\n"
+
 func _method(row: Dictionary) -> String:
 	var id: String = row.name
 	if _reserved(id):
 		id = "py_" + id
-	return 'func %s(args: Array = [], kwargs: Dictionary = {}) -> Variant:\n\tvar result := _module.invoke_method("%s", args, kwargs)\n\treturn result.to_variant() if result != null else null\n' % [id, row.name]
+	var parts := _arguments(row.signature)
+	var hint: String = TYPES.get(row.signature.return_annotation, "Variant")
+	var head := "func %s(%s) -> %s:\n" % [id, parts[0], hint]
+	var call := "_module.invoke_method(%s, %s, %s)\n" % [JSON.stringify(row.name), parts[1], parts[2]]
+	return head + "\t" + ("" if hint == "void" else "var _result := ") + call + _body(hint)
 
+## Maps basic annotations and defaults. Variadic and unsupported signatures take args and kwargs.
 ## Previews the source. Importing a module runs its initialization code.
 func render(py: PythonBridge, module_name: String) -> String:
 	last_error = ""

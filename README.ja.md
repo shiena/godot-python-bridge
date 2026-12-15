@@ -371,6 +371,8 @@ if path.is_empty():
     push_error(generator.last_error)
 ```
 
+基本型の注釈と単純な既定値を反映します。キーワード専用引数は宣言順に渡します。可変長引数や変換できないシグネチャには `args: Array` と `kwargs: Dictionary` を渡せます。失敗時には型の既定値を返すため、呼び出し直後に `py.last_error()` を確認してください。
+
 ## Python オブジェクトの使い方を調べる
 
 `is_python_class()` と `is_module()` でクラスとモジュールを判別できます。`get_members()` はプロパティの値を読み取らず、公開メンバーの名前と種類を列挙します。`get_methods()` と `get_classes()` では引数情報も取得できます。`describe()` はこれらの一覧、プロパティ、説明文、型注釈をまとめて返します。Python 側のフックが実行される場合があるため、信頼できるオブジェクトに使ってください。

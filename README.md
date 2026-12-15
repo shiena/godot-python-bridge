@@ -369,6 +369,8 @@ if path.is_empty():
     push_error(generator.last_error)
 ```
 
+Basic annotations and simple defaults become GDScript signatures. Pass keyword-only values in declaration order. Variadic, unavailable or unsupported signatures accept `args: Array` and `kwargs: Dictionary`. Check `py.last_error()` after a call because failures return a type default.
+
 ## Inspect Python objects
 
 Use `is_python_class()` and `is_module()` to identify classes and modules. Use `get_members()` to list public names and kinds without reading property values. `get_methods()` and `get_classes()` include signatures. `describe()` collects these lists, properties, documentation and annotations. Only inspect trusted objects because Python can run custom hooks.
