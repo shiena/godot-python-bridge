@@ -408,6 +408,54 @@ if job != null:
         push_error(job.error_message())
 ```
 
+### Python クラスを利用する
+
+`classes` に利用する Python クラス名を指定し、同じコマンドで生成します。省略すると関数だけを生成します。次の例では Python の検索パスに `devices.py` を配置します。
+
+```json
+{
+  "module": "devices",
+  "output": "res://generated",
+  "classes": ["Sensor", "Reading"]
+}
+```
+
+```python
+# devices.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Reading:
+    count: int
+
+class Sensor:
+    def __init__(self, scale: float = 1.0):
+        self._scale = scale
+
+    @property
+    def scale(self) -> float:
+        return self._scale
+
+    @scale.setter
+    def scale(self, value: float):
+        self._scale = value
+
+    def measure(self) -> Reading:
+        return Reading(int(10 * self.scale))
+```
+
+```gdscript
+var devices := Devices.new(py)
+var sensor := devices.new_sensor()
+sensor.scale = 2.5
+var reading: Devices.Reading = sensor.measure()
+print(reading.count) # 25
+```
+
+生成したファイルには入れ子の型と `new_<クラス名>()` が含まれます。モジュールとクラスが両方とも `Sensor` になる場合、モジュール側は `SensorModule` になります。静的メソッドやクラスメソッドは `Sensor.create()` なら `devices.sensor_create()` と呼びます。インスタンスではメソッド、読み取り可能なプロパティ、dataclass の公開フィールドを利用できます。読み取り専用プロパティと frozen フィールドへの書き込みはエラーになります。
+
+引数、フィールド、戻り値に対象クラスを直接型注釈で指定すると、同じ Python オブジェクトを受け渡せます。`Self` にも対応します。元のオブジェクトには `sensor.python_object()` でアクセスできます。コンテナの要素と Union 型は自動変換の対象外です。非同期メソッドの生成対象はモジュール関数のみです。
+
 ## Python オブジェクトの使い方を調べる
 
 `is_python_class()` と `is_module()` でクラスとモジュールを判別できます。`get_members()` はプロパティの値を読み取らず、公開メンバーの名前と種類を列挙します。`get_methods()` と `get_classes()` では引数情報も取得できます。`describe()` はこれらの一覧、プロパティ、説明文、型注釈をまとめて返します。Python 側のフックが実行される場合があるため、信頼できるオブジェクトに使ってください。

@@ -71,7 +71,7 @@
 		<method name="describe" qualifiers="const">
 			<return type="Dictionary" />
 			<description>
-				Returns name, module, kind, docstring, signature, annotations, members, methods, classes and properties. Inspect trusted code only. Python introspection can run custom hooks.
+				Returns name, module, kind, docstring, signature, annotations, members, methods, classes and properties. For classes, methods include binding (instance, static or class). Properties expose readable, writable and annotation. The fields array describes public dataclass fields and marks frozen fields as read-only. Inspect trusted code only. Python introspection can run custom hooks.
 			</description>
 		</method>
 		<method name="as_array" qualifiers="const">

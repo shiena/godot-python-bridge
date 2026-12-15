@@ -1,6 +1,6 @@
 class_name PythonWrapperGenerator
 extends RefCounted
-## Generates GDScript wrappers for public Python module functions.
+## Generates GDScript wrappers for public Python module functions and selected classes.
 
 ## Reason for the last generation failure.
 var last_error := ""
@@ -46,7 +46,17 @@ func _comments(doc: String, params := "") -> String:
 ## Per-function overrides keyed by Python name. Only listed functions are exported when nonempty.
 var functions: Dictionary = {}
 
-## Reads module, output, functions and documentation. Returns the generated path.
+## Python class names to expose as nested wrappers. Use new_class_name() on the module
+## wrapper to construct an instance and python_object() to access its underlying object.
+var classes: Array = []
+var _module_name: String
+var _current_class: String
+
+func _wrapper_name(module_name: String) -> String:
+	var id := module_name.replace(".", "_").to_pascal_case()
+	return id + "Module" if id in classes else id
+
+## Reads module, output, functions, classes and documentation. Returns the generated path.
 ## With [param check], fails if the script is absent or outdated without writing a file.
 ## The editor menu and generate.gd also support a runtime configuration before initialization.
 func generate_config(py: PythonBridge, path: String, check := false) -> String:
@@ -55,6 +65,9 @@ func generate_config(py: PythonBridge, path: String, check := false) -> String:
 		return _fail("Invalid wrapper configuration: " + path)
 	if not settings.get("documentation", true) is bool:
 		return _fail("Expected a boolean documentation option")
+	if not settings.get("classes", []) is Array:
+		return _fail("Expected an array of class names")
+	classes = settings.get("classes", [])
 	documentation = settings.get("documentation", true)
 	functions = settings.get("functions", {})
 	return generate_module(py, settings.module, settings.output, check)
@@ -77,6 +90,23 @@ func _literal(value: String) -> String:
 		return JSON.stringify(value.substr(1, value.length() - 2))
 	return ""
 
+func _type(annotation: String) -> String:
+	if annotation.length() >= 2 and annotation[0] in ["'", '"'] and annotation[-1] == annotation[0]:
+		annotation = annotation.substr(1, annotation.length() - 2)
+	if not _current_class.is_empty() and annotation in ["Self", "typing.Self"]:
+		return _current_class
+	var local := annotation.trim_prefix(_module_name + ".")
+	if local in classes:
+		return local
+	if annotation.begins_with("numpy.ndarray") or annotation.begins_with("np.ndarray") or annotation.begins_with("npt.NDArray"):
+		return "PythonBuffer"
+	return TYPES.get(annotation, "Variant")
+
+func _unwrap(id: String, hint: String) -> String:
+	if hint in classes:
+		return "(%s.python_object() if %s != null else null)" % [id, id]
+	return id
+
 func _arguments(sig: Dictionary, overrides: Dictionary) -> Array:
 	var generic := ["args: Array = [], kwargs: Dictionary = {}", "args", "kwargs"]
 	if not sig.available:
@@ -91,17 +121,18 @@ func _arguments(sig: Dictionary, overrides: Dictionary) -> Array:
 		var id: String = p.name
 		if _reserved(id) or id in ["_module", "_py", "_result", "_buffer"]:
 			id = "arg_" + id
-		var hint: String = overrides.get(p.name, TYPES.get(p.annotation, "Variant"))
+		var hint: String = overrides.get(p.name, _type(p.annotation))
 		var suffix := ""
 		if p.has_default:
 			optional = true
 			var literal := _literal(p.default)
 			if literal.is_empty():
 				return generic
-			if literal == "null":
+			if literal == "null" and not hint in classes:
 				hint = "Variant"
 			suffix = " = " + literal
 		params.append(id + ": " + hint + suffix)
+		id = _unwrap(id, hint)
 		if p.kind == "KEYWORD_ONLY":
 			kwargs.append(JSON.stringify(p.name) + ": " + id)
 		else:
@@ -109,6 +140,8 @@ func _arguments(sig: Dictionary, overrides: Dictionary) -> Array:
 	return [", ".join(params), "[" + ", ".join(args) + "]", "{" + ", ".join(kwargs) + "}"]
 
 func _body(hint: String) -> String:
+	if hint in classes:
+		return "\treturn %s.new(_result) if _result != null and not _result.is_none() else null\n" % hint
 	if hint == "void":
 		return ""
 	if hint == "PythonObject":
@@ -121,8 +154,8 @@ func _body(hint: String) -> String:
 		"bool": "false", "Array": "[]", "Dictionary": "{}"}.get(hint, "null")
 	return "\treturn _result.to_variant() if _result != null else " + fallback + "\n"
 
-func _method(row: Dictionary, module_name: String) -> String:
-	var config = functions.get(row.name, {})
+func _method(row: Dictionary, module_name: String, receiver := "_module", method_id := "") -> String:
+	var config = functions.get(row.name, {}) if method_id.is_empty() else {"rename": method_id}
 	if not config is Dictionary or not config.get("parameters", {}) is Dictionary:
 		return _fail("Invalid settings for " + row.name)
 	var id = config.get("rename", row.name)
@@ -135,18 +168,17 @@ func _method(row: Dictionary, module_name: String) -> String:
 	for param in row.signature.parameters:
 		names.append(param.name)
 	for key in overrides:
-		if not key in names or not overrides[key] in ["int", "float", "bool", "String", "Array", "Dictionary", "Variant", "PythonObject"]:
+		if not key in names or (not overrides[key] in classes and not overrides[key] in [
+			"int", "float", "bool", "String", "Array", "Dictionary", "Variant", "PythonObject"]):
 			return _fail("Invalid parameter mapping for " + row.name)
 	var parts := _arguments(row.signature, overrides)
 	var annotation: String = row.signature.return_annotation
-	var default_type: String = TYPES.get(annotation, "Variant")
-	if annotation.begins_with("numpy.ndarray") or annotation.begins_with("np.ndarray") or annotation.begins_with("npt.NDArray"):
-		default_type = "PythonBuffer"
+	var default_type := _type(annotation)
 	var hint = config.get("return", default_type)
-	if not hint in TYPES.values() and not hint in COPIES and not hint in ["Variant", "PythonBuffer", "PythonObject"]:
+	if not hint in classes and not hint in TYPES.values() and not hint in COPIES and not hint in ["Variant", "PythonBuffer", "PythonObject"]:
 		return _fail("Invalid return type for " + row.name)
 	var head := "func %s(%s) -> %s:\n" % [id, parts[0], hint]
-	var call := "_module.invoke_method(%s, %s, %s)\n" % [JSON.stringify(row.name), parts[1], parts[2]]
+	var call := receiver + ".invoke_method(%s, %s, %s)\n" % [JSON.stringify(row.name), parts[1], parts[2]]
 	var source := head + "\t" + ("" if hint == "void" else "var _result := ") + call + _body(hint)
 	if not config.get("async", false) is bool:
 		return _fail("Expected boolean async for " + row.name)
@@ -158,6 +190,70 @@ func _method(row: Dictionary, module_name: String) -> String:
 		source += "\treturn _py.call_async(%s, %s, %s)\n" % [JSON.stringify(target), parts[1], parts[2]]
 	return source
 
+func _field(field: Dictionary) -> String:
+	var id: String = field.name
+	if _reserved(id) or id == "python_object":
+		id = "py_" + id
+	var hint := _type(field.annotation)
+	var source := _comments(field.get("docstring", ""))
+	source += "var %s: %s:\n" % [id, hint]
+	source += "\tget:\n\t\tvar _result := _module.get_attr(%s)\n" % JSON.stringify(field.name)
+	source += _body(hint).indent("\t")
+	if field.writable:
+		source += "\tset(value):\n\t\t_module.set_attr(%s, %s)\n" % [JSON.stringify(field.name), _unwrap("value", hint)]
+	else:
+		source += '\tset(_value):\n\t\tpush_error("Read-only Python attribute: %s")\n' % field.name
+	return source
+
+func _class_source(module: PythonObject, id: String) -> String:
+	var cls := module.get_attr(id)
+	if cls == null or not cls.is_python_class():
+		return _fail("Expected a Python class: " + id)
+	var info := cls.describe()
+	if not info.has("fields"):
+		return _fail("Cannot inspect class: " + id)
+	var parts := _arguments(info.signature, {})
+	var factory := "new_" + id.to_snake_case()
+	var outer := "func %s(%s) -> %s:\n" % [factory, parts[0], id]
+	outer += "\tvar _result := _module.invoke_method(%s, %s, %s)\n" % [JSON.stringify(id), parts[1], parts[2]]
+	outer += _body(id)
+	var inner := """var _module: PythonObject
+
+func _init(instance: PythonObject) -> void:
+	_module = instance
+
+func python_object() -> PythonObject:
+	return _module
+"""
+	var fields := {}
+	for field in info.properties + info.fields:
+		if fields.has(field.name):
+			continue
+		fields[field.name] = true
+		if field.get("readable", true):
+			inner += "\n" + _field(field)
+	for row in info.methods:
+		if row.binding != "static" and row.signature.available:
+			if row.signature.parameters.is_empty():
+				continue
+			row.signature.parameters.pop_front()
+		var receiver := "_module"
+		var method_id: String = row.name
+		if row.binding != "instance":
+			receiver += '.get_attr("%s")' % id
+			method_id = id.to_snake_case() + "_" + method_id
+		elif method_id == "python_object":
+			method_id = "py_python_object"
+		var method := _method(row, "", receiver, method_id)
+		if not last_error.is_empty():
+			return ""
+		method = _comments(row.docstring, method.get_slice("\n", 0)) + method
+		if row.binding == "instance":
+			inner += "\n" + method
+		else:
+			outer += "\n" + method
+	return _comments(info.docstring) + "class " + id + ":\n" + inner.indent("\t") + "\n" + outer
+
 ## Maps basic annotations and defaults. Variadic and unsupported signatures take args and kwargs.
 ## Previews the source. Importing a module runs its initialization code.
 func render(py: PythonBridge, module_name: String) -> String:
@@ -168,7 +264,7 @@ func render(py: PythonBridge, module_name: String) -> String:
 	var module := py.import_module(module_name)
 	if module == null:
 		return _fail(py.last_traceback())
-	var wrapper := module_name.replace(".", "_").to_pascal_case()
+	var wrapper := _wrapper_name(module_name)
 	if wrapper.is_empty() or ClassDB.class_exists(wrapper):
 		return _fail("Invalid wrapper name: " + wrapper)
 	var source := """# Generated by PythonBridge. Do not edit.
@@ -182,8 +278,20 @@ func _init(py: PythonBridge) -> void:
 	_py = py
 	_module = py.import_module("%s")
 """ % [_comments(module.get_docstring()), wrapper, module_name]
+	_module_name = module_name
+	var seen := {}
+	for id in classes:
+		if not id is String or _reserved(id) or id in seen or id == wrapper or ClassDB.class_exists(id) or id in ["Variant", "String", "Array", "Dictionary"] or id in COPIES:
+			return _fail("Invalid or duplicate class: " + str(id))
+		seen[id] = true
+	for id in classes:
+		_current_class = id
+		source += "\n" + _class_source(module, id)
+		_current_class = ""
+		if not last_error.is_empty():
+			return ""
 	var rows := module.get_methods()
-	if rows.is_empty():
+	if rows.is_empty() and classes.is_empty():
 		return _fail("No public functions in " + module_name + " " + py.last_error())
 	var missing := functions.keys()
 	for row in rows:
@@ -213,7 +321,7 @@ func generate_module(py: PythonBridge, module_name: String, output: String, chec
 	if source.is_empty():
 		return ""
 	var path := output.path_join(module_name.replace(".", "_") + ".gd")
-	var wrapper := module_name.replace(".", "_").to_pascal_case()
+	var wrapper := _wrapper_name(module_name)
 	for entry in ProjectSettings.get_global_class_list():
 		if entry["class"] == wrapper and entry.path != path:
 			return _fail("Class already defined in " + entry.path)

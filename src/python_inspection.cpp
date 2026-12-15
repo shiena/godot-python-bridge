@@ -67,11 +67,19 @@ def tool(action, obj):
         row = dict(name=name, kind=category)
         members.append(row)
         if category == "property":
-            properties.append(row)
+            if action == "describe":
+                properties.append(dict(row, readable=member.fget is not None, writable=member.fset is not None,
+                    annotation=signature(member.fget)["return_annotation"] if member.fget else "",
+                    docstring=member.__doc__ or ""))
         elif category == "class" and action in ("describe", "get_classes"):
             classes.append(dict(row, signature=signature(member)))
         elif category in ("method", "function") and action in ("describe", "get_methods"):
-            methods.append(dict(row, signature=signature(member)))
+            method = dict(row, signature=signature(member))
+            if action == "describe" and inspect.isclass(obj):
+                binding = ("static" if isinstance(member, staticmethod) else
+                           "class" if isinstance(member, classmethod) else "instance")
+                method.update(binding=binding, docstring=inspect.getdoc(member) or "")
+            methods.append(method)
     if action == "get_members":
         return members
     if action == "get_methods":
@@ -81,7 +89,14 @@ def tool(action, obj):
     category = "instance" if target is not obj else kind(obj)
     if inspect.isfunction(obj) or inspect.isbuiltin(obj):
         category = "function"
-    return dict(name=getattr(target, "__name__", ""), kind=category,
+    fields = []
+    if inspect.isclass(obj):
+        import dataclasses
+        if dataclasses.is_dataclass(obj):
+            writable = not obj.__dataclass_params__.frozen
+            fields = [dict(name=f.name, annotation=annotation(f.type), writable=writable)
+                      for f in dataclasses.fields(obj) if not f.name.startswith("_")]
+    return dict(fields=fields, name=getattr(target, "__name__", ""), kind=category,
                 module=target.__name__ if inspect.ismodule(target) else getattr(target, "__module__", ""),
                 docstring=doc, annotations=annotations, signature=signature(obj),
                 members=members, methods=methods, classes=classes, properties=properties)

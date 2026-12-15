@@ -406,6 +406,54 @@ if job != null:
         push_error(job.error_message())
 ```
 
+### Wrap Python classes
+
+List the Python classes you need in `classes` and generate the module using the same command. Omitting `classes` keeps function-only generation. The following example uses a Python module on the configured search path.
+
+```json
+{
+  "module": "devices",
+  "output": "res://generated",
+  "classes": ["Sensor", "Reading"]
+}
+```
+
+```python
+# devices.py
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Reading:
+    count: int
+
+class Sensor:
+    def __init__(self, scale: float = 1.0):
+        self._scale = scale
+
+    @property
+    def scale(self) -> float:
+        return self._scale
+
+    @scale.setter
+    def scale(self, value: float):
+        self._scale = value
+
+    def measure(self) -> Reading:
+        return Reading(int(10 * self.scale))
+```
+
+```gdscript
+var devices := Devices.new(py)
+var sensor := devices.new_sensor()
+sensor.scale = 2.5
+var reading: Devices.Reading = sensor.measure()
+print(reading.count) # 25
+```
+
+The generated file contains nested types and `new_<class>()` factories. If the module and a class would both be called `Sensor`, the module wrapper becomes `SensorModule`. Call static and class methods such as `Sensor.create()` through `devices.sensor_create()`. Instance methods, readable properties and public dataclass fields are exposed on the instance. Getter-only properties and frozen fields reject writes.
+
+Use direct annotations for selected classes in parameters, fields and return values. The wrapper passes the same Python object through, including for `Self`. Use `sensor.python_object()` for unwrapped access. Container elements and unions are not automatically wrapped. Async generation applies to module functions only.
+
 ## Inspect Python objects
 
 Use `is_python_class()` and `is_module()` to identify classes and modules. Use `get_members()` to list public names and kinds without reading property values. `get_methods()` and `get_classes()` include signatures. `describe()` collects these lists, properties, documentation and annotations. Only inspect trusted objects because Python can run custom hooks.
