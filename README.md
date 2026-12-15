@@ -384,6 +384,8 @@ Use `generator.generate_config(py, "res://python_bridge.json")` with the followi
 }
 ```
 
+Generated `##` comments expose module and function docstrings to Godot. The generator recognizes common Google, NumPy and Sphinx parameter sections. Set `documentation` to `false` in JSON to omit comments.
+
 ## Inspect Python objects
 
 Use `is_python_class()` and `is_module()` to identify classes and modules. Use `get_members()` to list public names and kinds without reading property values. `get_methods()` and `get_classes()` include signatures. `describe()` collects these lists, properties, documentation and annotations. Only inspect trusted objects because Python can run custom hooks.

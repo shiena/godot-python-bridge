@@ -386,6 +386,8 @@ if path.is_empty():
 }
 ```
 
+モジュールと関数の docstring を Godot ヘルプ用の `##` コメントに変換します。Google、NumPy、Sphinx 形式の一般的な引数説明に対応します。JSON で `documentation` を `false` にすると省略できます。
+
 ## Python オブジェクトの使い方を調べる
 
 `is_python_class()` と `is_module()` でクラスとモジュールを判別できます。`get_members()` はプロパティの値を読み取らず、公開メンバーの名前と種類を列挙します。`get_methods()` と `get_classes()` では引数情報も取得できます。`describe()` はこれらの一覧、プロパティ、説明文、型注釈をまとめて返します。Python 側のフックが実行される場合があるため、信頼できるオブジェクトに使ってください。

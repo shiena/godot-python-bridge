@@ -13,6 +13,10 @@ exec("def join(*args, **kw): return kw['sep'].join(args)", sample.__dict__)
 exec("def greet(who: str = 'World') -> str: return who", sample.__dict__)
 exec("import numpy as np", sample.__dict__)
 exec("def points() -> np.ndarray: return np.arange(6, dtype=np.float32).reshape(2, 3)", sample.__dict__)
+sample.__doc__ = "Math helpers."
+sample.add.__doc__ = "Add values.\\n\\nArgs:\\n    a: First value.\\nReturns:\\n    Sum."
+sample.scale.__doc__ = "Parameters\\n----------\\nx : float"
+sample.greet.__doc__ = ":param who: Name"
 """))
 	var generator := preload("res://addons/python_bridge/wrapper_generator.gd").new()
 	assert(generator.render(py, "../bad").is_empty())
@@ -39,5 +43,11 @@ exec("def points() -> np.ndarray: return np.arange(6, dtype=np.float32).reshape(
 	assert(typed.points()[1] == Vector3(3, 4, 5))
 	generator.functions = {"bad": {}}
 	assert(generator.render(py, "wrapper_sample").is_empty())
+	var source := FileAccess.get_file_as_string(path)
+	assert(source.contains("## Math helpers.") and source.contains("## [param a]: First value."))
+	assert(source.contains("## [param x] : float") and source.contains("## [param who]: Name"))
+	generator.functions = {}
+	generator.documentation = false
+	assert(not generator.render(py, "wrapper_sample").contains("##"))
 	print("PASS wrapper generation")
 	quit(0)
