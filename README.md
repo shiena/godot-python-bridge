@@ -392,6 +392,20 @@ Enable PythonBridge in Project Settings → Plugins. Choose Project → Tools �
 godot --headless --path . --script res://addons/python_bridge/generate.gd -- --config res://python_bridge.json
 ```
 
+Set `"async": true` inside the `get_points` entry above only if it can run on a worker thread. Call the generated method on the main thread. The job returns a `PythonObject`. Apply conversions after completion.
+
+```gdscript
+var scanner := Scanner.new(py)
+var job := scanner.get_points_async()
+if job != null:
+    await job.completed
+    if job.is_success():
+        var points := job.result().as_contiguous_buffer().copy_vector3()
+        print(points.size())
+    else:
+        push_error(job.error_message())
+```
+
 ## Inspect Python objects
 
 Use `is_python_class()` and `is_module()` to identify classes and modules. Use `get_members()` to list public names and kinds without reading property values. `get_methods()` and `get_classes()` include signatures. `describe()` collects these lists, properties, documentation and annotations. Only inspect trusted objects because Python can run custom hooks.

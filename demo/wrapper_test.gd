@@ -1,7 +1,10 @@
 extends SceneTree
 
 func _initialize():
-	quit(1)
+	_run.call_deferred()
+
+func _run():
+	create_timer(15).timeout.connect(func(): quit(1))
 	var py := PythonBridge.new()
 	assert(py.execute("""
 import sys, types
@@ -17,6 +20,7 @@ sample.__doc__ = "Math helpers."
 sample.add.__doc__ = "Add values.\\n\\nArgs:\\n    a: First value.\\nReturns:\\n    Sum."
 sample.scale.__doc__ = "Parameters\\n----------\\nx : float"
 sample.greet.__doc__ = ":param who: Name"
+exec("def fail(): raise ValueError('worker error')", sample.__dict__)
 """))
 	var generator := preload("res://addons/python_bridge/wrapper_generator.gd").new()
 	assert(generator.render(py, "../bad").is_empty())
@@ -33,13 +37,14 @@ sample.greet.__doc__ = ":param who: Name"
 	var file := FileAccess.open(config, FileAccess.WRITE)
 	file.store_string(JSON.stringify({"module": "wrapper_sample", "output": "user://wrapper_test/mapped",
 		"functions": {"points": {"return": "PackedVector3Array"},
-		"add": {"rename": "sum_values", "parameters": {"a": "int"}, "return": "int"}}}))
+		"fail": {"async": true}, "scale": {"async": true},
+		"add": {"async": true, "rename": "sum_values", "parameters": {"a": "int"}, "return": "int"}}}))
 	file.close()
 	var mapped := generator.generate_config(py, config)
 	assert(not mapped.is_empty(), generator.last_error)
 	assert(generator.generate_config(py, config, true) == mapped)
 	var typed = load(mapped).new(py)
-	assert(typed.sum_values(4, 5) == 9 and not typed.has_method("scale"))
+	assert(typed.sum_values(4, 5) == 9 and not typed.has_method("greet"))
 	assert(typed.points()[1] == Vector3(3, 4, 5))
 	generator.functions = {"bad": {}}
 	assert(generator.render(py, "wrapper_sample").is_empty())
@@ -49,5 +54,15 @@ sample.greet.__doc__ = ":param who: Name"
 	generator.functions = {}
 	generator.documentation = false
 	assert(not generator.render(py, "wrapper_sample").contains("##"))
+	assert(not typed.has_method("points_async"))
+	var job: PythonJob = typed.sum_values_async(6, 7)
+	await job.completed
+	assert(job.is_success() and job.result().as_int() == 13)
+	job = typed.scale_async(5.0, 3)
+	await job.completed
+	assert(job.is_success() and job.result().as_float() == 15.0)
+	job = typed.fail_async()
+	await job.completed
+	assert(not job.is_success() and "worker error" in job.error_message())
 	print("PASS wrapper generation")
 	quit(0)

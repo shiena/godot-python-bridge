@@ -42,6 +42,7 @@ func _comments(doc: String, params := "") -> String:
 		result += "##" + ("" if line.is_empty() else " " + line) + "\n"
 	return result
 
+## Set [code]"async": true[/code] on a worker-safe function to add an async method returning [PythonJob].
 ## Per-function overrides keyed by Python name. Only listed functions are exported when nonempty.
 var functions: Dictionary = {}
 
@@ -120,7 +121,7 @@ func _body(hint: String) -> String:
 		"bool": "false", "Array": "[]", "Dictionary": "{}"}.get(hint, "null")
 	return "\treturn _result.to_variant() if _result != null else " + fallback + "\n"
 
-func _method(row: Dictionary) -> String:
+func _method(row: Dictionary, module_name: String) -> String:
 	var config = functions.get(row.name, {})
 	if not config is Dictionary or not config.get("parameters", {}) is Dictionary:
 		return _fail("Invalid settings for " + row.name)
@@ -146,7 +147,16 @@ func _method(row: Dictionary) -> String:
 		return _fail("Invalid return type for " + row.name)
 	var head := "func %s(%s) -> %s:\n" % [id, parts[0], hint]
 	var call := "_module.invoke_method(%s, %s, %s)\n" % [JSON.stringify(row.name), parts[1], parts[2]]
-	return head + "\t" + ("" if hint == "void" else "var _result := ") + call + _body(hint)
+	var source := head + "\t" + ("" if hint == "void" else "var _result := ") + call + _body(hint)
+	if not config.get("async", false) is bool:
+		return _fail("Expected boolean async for " + row.name)
+	if config.get("async", false):
+		var target := "getattr(__import__(%s, fromlist=['__name__']), %s)" % [JSON.stringify(module_name), JSON.stringify(row.name)]
+		if documentation:
+			source += "\n## Queues [method %s] on a worker. Await [signal PythonJob.completed] before reading the result." % id
+		source += "\nfunc %s_async(%s) -> PythonJob:\n" % [id, parts[0]]
+		source += "\treturn _py.call_async(%s, %s, %s)\n" % [JSON.stringify(target), parts[1], parts[2]]
+	return source
 
 ## Maps basic annotations and defaults. Variadic and unsupported signatures take args and kwargs.
 ## Previews the source. Importing a module runs its initialization code.
@@ -180,7 +190,7 @@ func _init(py: PythonBridge) -> void:
 		if not functions.is_empty() and not functions.has(row.name):
 			continue
 		missing.erase(row.name)
-		var method := _method(row)
+		var method := _method(row, module_name)
 		if not last_error.is_empty():
 			return ""
 		if documentation:

@@ -394,6 +394,20 @@ if path.is_empty():
 godot --headless --path . --script res://addons/python_bridge/generate.gd -- --config res://python_bridge.json
 ```
 
+ワーカースレッドで実行できる関数に限り、上記の `get_points` の設定に `"async": true` を追加します。生成されたメソッドはメインスレッドから呼びます。ジョブの結果は `PythonObject` なので完了後に変換します。
+
+```gdscript
+var scanner := Scanner.new(py)
+var job := scanner.get_points_async()
+if job != null:
+    await job.completed
+    if job.is_success():
+        var points := job.result().as_contiguous_buffer().copy_vector3()
+        print(points.size())
+    else:
+        push_error(job.error_message())
+```
+
 ## Python オブジェクトの使い方を調べる
 
 `is_python_class()` と `is_module()` でクラスとモジュールを判別できます。`get_members()` はプロパティの値を読み取らず、公開メンバーの名前と種類を列挙します。`get_methods()` と `get_classes()` では引数情報も取得できます。`describe()` はこれらの一覧、プロパティ、説明文、型注釈をまとめて返します。Python 側のフックが実行される場合があるため、信頼できるオブジェクトに使ってください。
