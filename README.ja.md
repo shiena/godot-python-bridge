@@ -454,7 +454,80 @@ print(reading.count) # 25
 
 生成したファイルには入れ子の型と `new_<クラス名>()` が含まれます。モジュールとクラスが両方とも `Sensor` になる場合、モジュール側は `SensorModule` になります。静的メソッドやクラスメソッドは `Sensor.create()` なら `devices.sensor_create()` と呼びます。インスタンスではメソッド、読み取り可能なプロパティ、dataclass の公開フィールドを利用できます。読み取り専用プロパティと frozen フィールドへの書き込みはエラーになります。
 
-引数、フィールド、戻り値に対象クラスを直接型注釈で指定すると、同じ Python オブジェクトを受け渡せます。`Self` にも対応します。元のオブジェクトには `sensor.python_object()` でアクセスできます。コンテナの要素と Union 型は自動変換の対象外です。非同期メソッドの生成対象はモジュール関数のみです。
+引数、フィールド、戻り値に対象クラスを直接型注釈で指定すると、同じ Python オブジェクトを受け渡せます。`Self` にも対応します。元のオブジェクトには `sensor.python_object()` でアクセスできます。非同期メソッドの生成対象はモジュール関数のみです。
+
+### 出力を保持して戻り値を変換する
+
+モジュール関数には `"captured": true` を指定します。`functools.partial` などの呼び出し可能なオブジェクトには `converters` で変換名を付け、取得済みの `invoke_captured()` の辞書を `convert_<名前>()` に渡します。どちらも元の `result`、`stdout`、`stderr` を保持した辞書のコピーに `ok` と `value` を追加します。関数を再実行しません。失敗時は `error`、`exception`、`traceback` を確認してください。変換時の失敗では `result` に元の値が残る場合があります。
+
+以下のモジュールを Python の検索パスに置き、JSON 設定からラッパーを生成します。GDScript の `py` は初期化済みの `PythonBridge` です。
+
+```python
+# measurements.py
+from dataclasses import dataclass
+from functools import partial
+import sys
+import numpy as np
+
+@dataclass
+class Frame:
+    xyz: np.ndarray
+    rgba: np.ndarray
+
+def measure(mode: int) -> float | None:
+    print("measuring")
+    if mode < 0:
+        print("bad input", file=sys.stderr)
+        raise ValueError("negative mode")
+    return None if mode == 1 else float(mode)
+
+def pair(mode: int):
+    a = Frame(np.zeros((1, 3), np.float32), np.array([1, 2, 3, 255], np.uint8))
+    b = Frame(np.ones((1, 3), np.float32), a.rgba)
+    return a, b, measure(mode)
+
+def prepare(mode: int):
+    return partial(pair, mode)
+```
+
+```json
+{
+  "module": "measurements",
+  "output": "res://generated",
+  "classes": ["Frame"],
+  "fields": {"Frame": {"xyz": "PackedVector3Array", "rgba": "PackedByteArray"}},
+  "functions": {
+    "measure": {"captured": true},
+    "prepare": {"return": "PythonObject"}
+  },
+  "converters": {"pair": "tuple[Frame, Frame, float | None]"}
+}
+```
+
+```gdscript
+var api := Measurements.new(py)
+var zero := api.measure_captured(0)
+assert(zero.ok and zero.value == 0.0)
+var missing := api.measure_captured(1)
+assert(missing.ok and missing.value == null)
+var failed := api.measure_captured(-1)
+assert(not failed.ok and failed.exception.type_name() == "ValueError")
+print(failed.stderr, failed.traceback)
+
+var work := api.prepare(1)
+var execution := work.invoke_captured()
+var report := api.convert_pair(execution)
+if report.ok:
+    var frame: Measurements.Frame = report.value[0]
+    print(frame.xyz, frame.rgba, report.value[2])
+else:
+    push_error(report.error)
+```
+
+- `Optional[T]`、`Union[T, None]`、`T | None` は `None` を `null` として保持します。数値には `Variant` を使い、登録したクラスにはラッパーの型を残します。`value` の利用前に `ok` を確認してください。
+- `fields` に指定した属性は読み取り専用です。`__init__` 内で作成した属性にも対応します。`classes` から名前を省き `fields` だけに指定すると、モジュールがクラスを公開していなくても、返されたオブジェクトを属性名で扱えます。Packed 配列はアクセスごとにコピーします。座標には N × 3 の float32 または float64、色の生バイトには uint8 を使います。
+- 戻り値では固定長の `tuple[...]`（同じ長さのリストも可）、`list[T]`、`dict[str, T]` に対応します。一般の Union は Python の実行時の型名が一致する候補を選びます。`Union[list[int], list[str]]` など区別できない場合は、型注釈では `Variant` に戻し、明示設定ではエラーにします。引数のコンテナ内にあるラッパーは自動で展開しません。
+- エクスポート時はアドオン内の `wrapper_conversion.gd` を含めてください。後続の呼び出し後も例外情報を保持するには、対応するネイティブライブラリを使います。
 
 ## Python オブジェクトの使い方を調べる
 

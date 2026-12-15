@@ -42,6 +42,7 @@ func _comments(doc: String, params := "") -> String:
 		result += "##" + ("" if line.is_empty() else " " + line) + "\n"
 	return result
 
+## Set [code]"captured": true[/code] for a method returning ok, value and the original capture.
 ## Set [code]"async": true[/code] on a worker-safe function to add an async method returning [PythonJob].
 ## Per-function overrides keyed by Python name. Only listed functions are exported when nonempty.
 var functions: Dictionary = {}
@@ -49,14 +50,18 @@ var functions: Dictionary = {}
 ## Python class names to expose as nested wrappers. Use new_class_name() on the module
 ## wrapper to construct an instance and python_object() to access its underlying object.
 var classes: Array = []
-var _module_name: String
+## Named result types for convert_name(execution). Accepts Python annotation strings.
+var converters: Dictionary = {}
+## Explicit read-only attribute mappings by class. Names outside classes create structural wrappers.
+var fields: Dictionary = {}
+var _registered: Array = []
 var _current_class: String
 
 func _wrapper_name(module_name: String) -> String:
 	var id := module_name.replace(".", "_").to_pascal_case()
-	return id + "Module" if id in classes else id
+	return id + "Module" if id in _registered else id
 
-## Reads module, output, functions, classes and documentation. Returns the generated path.
+## Reads module, output, functions, classes, fields, converters and documentation. Returns the generated path.
 ## With [param check], fails if the script is absent or outdated without writing a file.
 ## The editor menu and generate.gd also support a runtime configuration before initialization.
 func generate_config(py: PythonBridge, path: String, check := false) -> String:
@@ -67,6 +72,10 @@ func generate_config(py: PythonBridge, path: String, check := false) -> String:
 		return _fail("Expected a boolean documentation option")
 	if not settings.get("classes", []) is Array:
 		return _fail("Expected an array of class names")
+	if not settings.get("converters", {}) is Dictionary or not settings.get("fields", {}) is Dictionary:
+		return _fail("Expected dictionaries for converters and fields")
+	converters = settings.get("converters", {})
+	fields = settings.get("fields", {})
 	classes = settings.get("classes", [])
 	documentation = settings.get("documentation", true)
 	functions = settings.get("functions", {})
@@ -90,20 +99,119 @@ func _literal(value: String) -> String:
 		return JSON.stringify(value.substr(1, value.length() - 2))
 	return ""
 
+# Split only at top level so nested tuples, dictionaries and unions stay intact.
+func _split(text: String, separator: String) -> Array:
+	var parts := []
+	var depth := 0
+	var start := 0
+	for i in text.length():
+		if text[i] == "[":
+			depth += 1
+		elif text[i] == "]":
+			depth -= 1
+		elif depth == 0 and text[i] == separator:
+			parts.append(text.substr(start, i - start).strip_edges())
+			start = i + 1
+	parts.append(text.substr(start).strip_edges())
+	return parts
+
+func _spec(text: String, strict := false) -> Array:
+	text = text.strip_edges()
+	if text.begins_with("ForwardRef(") and text.ends_with(")"):
+		text = text.trim_prefix("ForwardRef(").trim_suffix(")")
+	if text.length() >= 2 and text[0] in ["'", '"'] and text[-1] == text[0]:
+		text = text.substr(1, text.length() - 2)
+	var parts := _split(text, "|")
+	var base := text.get_slice("[", 0).trim_prefix("typing.")
+	if parts.size() == 1 and text.ends_with("]") and "[" in text:
+		var start := text.find("[") + 1
+		var args := _split(text.substr(start, text.length() - start - 1), ",")
+		if base == "Optional" and args.size() == 1:
+			return ["?", _spec(args[0], strict)]
+		if base == "Union":
+			parts = args
+		elif base in ["tuple", "Tuple"] and not "..." in args:
+			var sequence := ["tuple"]
+			for arg in args:
+				sequence.append(_spec(arg, strict))
+			return sequence
+		elif base in ["list", "List"] and args.size() == 1:
+			return ["list", _spec(args[0], strict)]
+		elif base in ["dict", "Dict"] and args.size() == 2 and args[0] == "str":
+			return ["dict", _spec(args[1], strict)]
+	for i in parts.size():
+		if parts[i] in ["NoneType", "types.NoneType"]:
+			parts[i] = "None"
+	if parts.size() == 2 and "None" in parts:
+		parts.erase("None")
+		return ["?", _spec(parts[0], strict)]
+	if parts.size() > 1:
+		var alternatives := {}
+		for part in parts:
+			var branch := _spec(part, strict)
+			var kind: String = branch[0]
+			var tag: String = {"String": "str", "void": "NoneType"}.get(kind, kind)
+			if tag in alternatives or (not kind in _registered and not kind in ["int", "float", "bool", "String", "void", "tuple", "list", "dict"]):
+				if strict:
+					_fail("Ambiguous or unsupported union: " + text)
+				return ["Variant"]
+			alternatives[tag] = branch
+		return ["union", alternatives]
+	if text in COPIES:
+		return [text, COPIES[text]]
+	if text in ["Variant", "PythonObject", "PythonBuffer", "Array", "Dictionary", "String", "void"]:
+		return [text]
+	var kind := _simple_type(text)
+	if strict and kind == "Variant":
+		_fail("Unsupported conversion: " + text)
+	return [kind]
+
+func _hint(spec: Array) -> String:
+	match spec[0]:
+		"union":
+			return "Variant"
+		"?":
+			var inner := _hint(spec[1])
+			return inner if inner in _registered or inner in ["PythonObject", "PythonBuffer"] else "Variant"
+		"tuple", "list":
+			return "Array"
+		"dict":
+			return "Dictionary"
+	return spec[0]
+
 func _type(annotation: String) -> String:
+	return _hint(_spec(annotation))
+
+func _context() -> String:
+	var entries := []
+	for id in _registered:
+		entries.append(JSON.stringify(id) + ": " + id)
+	return 'preload("res://addons/python_bridge/wrapper_conversion.gd").new(_py, {%s})' % ", ".join(entries)
+
+func _converter(id: String, spec: Array) -> String:
+	if not id.is_valid_identifier():
+		return _fail("Invalid converter name: " + id)
+	var source := ""
+	if documentation:
+		source += "## Converts an existing capture without repeating the call. Check ok before reading value.\n"
+	source += "func convert_%s(execution: Dictionary) -> Dictionary:\n" % id
+	source += "\treturn %s.captured(execution, %s)\n" % [_context(), JSON.stringify(spec)]
+	return source
+
+func _simple_type(annotation: String) -> String:
 	if annotation.length() >= 2 and annotation[0] in ["'", '"'] and annotation[-1] == annotation[0]:
 		annotation = annotation.substr(1, annotation.length() - 2)
 	if not _current_class.is_empty() and annotation in ["Self", "typing.Self"]:
 		return _current_class
-	var local := annotation.trim_prefix(_module_name + ".")
-	if local in classes:
+	var local := annotation.rsplit(".", true, 1)[-1]
+	if local in _registered:
 		return local
 	if annotation.begins_with("numpy.ndarray") or annotation.begins_with("np.ndarray") or annotation.begins_with("npt.NDArray"):
 		return "PythonBuffer"
 	return TYPES.get(annotation, "Variant")
 
 func _unwrap(id: String, hint: String) -> String:
-	if hint in classes:
+	if hint in _registered:
 		return "(%s.python_object() if %s != null else null)" % [id, id]
 	return id
 
@@ -119,7 +227,7 @@ func _arguments(sig: Dictionary, overrides: Dictionary) -> Array:
 		if p.kind in ["VAR_POSITIONAL", "VAR_KEYWORD"] or (optional and not p.has_default):
 			return generic
 		var id: String = p.name
-		if _reserved(id) or id in ["_module", "_py", "_result", "_buffer"]:
+		if _reserved(id) or id in ["_module", "_py", "_result", "_buffer", "_fn"]:
 			id = "arg_" + id
 		var hint: String = overrides.get(p.name, _type(p.annotation))
 		var suffix := ""
@@ -128,7 +236,7 @@ func _arguments(sig: Dictionary, overrides: Dictionary) -> Array:
 			var literal := _literal(p.default)
 			if literal.is_empty():
 				return generic
-			if literal == "null" and not hint in classes:
+			if literal == "null" and not hint in _registered:
 				hint = "Variant"
 			suffix = " = " + literal
 		params.append(id + ": " + hint + suffix)
@@ -139,9 +247,16 @@ func _arguments(sig: Dictionary, overrides: Dictionary) -> Array:
 			args.append(id)
 	return [", ".join(params), "[" + ", ".join(args) + "]", "{" + ", ".join(kwargs) + "}"]
 
-func _body(hint: String) -> String:
-	if hint in classes:
-		return "\treturn %s.new(_result) if _result != null and not _result.is_none() else null\n" % hint
+func _body(hint: String, spec: Array = []) -> String:
+	if not spec.is_empty() and spec[0] in ["?", "tuple", "list", "dict", "union"]:
+		var fallback := "null"
+		if hint == "Array":
+			fallback = "[]"
+		elif hint == "Dictionary":
+			fallback = "{}"
+		return "\treturn %s.value_or(_result, %s, %s)\n" % [_context(), JSON.stringify(spec), fallback]
+	if hint in _registered:
+		return "\treturn %s.new(_result, _py) if _result != null and not _result.is_none() else null\n" % hint
 	if hint == "void":
 		return ""
 	if hint == "PythonObject":
@@ -168,18 +283,27 @@ func _method(row: Dictionary, module_name: String, receiver := "_module", method
 	for param in row.signature.parameters:
 		names.append(param.name)
 	for key in overrides:
-		if not key in names or (not overrides[key] in classes and not overrides[key] in [
+		if not key in names or (not overrides[key] in _registered and not overrides[key] in [
 			"int", "float", "bool", "String", "Array", "Dictionary", "Variant", "PythonObject"]):
 			return _fail("Invalid parameter mapping for " + row.name)
 	var parts := _arguments(row.signature, overrides)
 	var annotation: String = row.signature.return_annotation
-	var default_type := _type(annotation)
-	var hint = config.get("return", default_type)
-	if not hint in classes and not hint in TYPES.values() and not hint in COPIES and not hint in ["Variant", "PythonBuffer", "PythonObject"]:
+	if not config.get("return", annotation) is String:
 		return _fail("Invalid return type for " + row.name)
+	var spec := _spec(config.get("return", annotation), config.has("return"))
+	var hint := _hint(spec)
+	if not last_error.is_empty():
+		return ""
 	var head := "func %s(%s) -> %s:\n" % [id, parts[0], hint]
 	var call := receiver + ".invoke_method(%s, %s, %s)\n" % [JSON.stringify(row.name), parts[1], parts[2]]
-	var source := head + "\t" + ("" if hint == "void" else "var _result := ") + call + _body(hint)
+	var source := head + "\t" + ("" if hint == "void" else "var _result := ") + call + _body(hint, spec)
+	if not config.get("captured", false) is bool:
+		return _fail("Expected boolean captured for " + row.name)
+	if config.get("captured", false):
+		source += "\n" + _converter(id, spec)
+		source += "\nfunc %s_captured(%s) -> Dictionary:\n" % [id, parts[0]]
+		source += "\tvar _fn := _module.get_attr(%s)\n" % JSON.stringify(row.name)
+		source += "\treturn convert_%s(_fn.invoke_captured(%s, %s) if _fn != null else {})\n" % [id, parts[1], parts[2]]
 	if not config.get("async", false) is bool:
 		return _fail("Expected boolean async for " + row.name)
 	if config.get("async", false):
@@ -194,11 +318,12 @@ func _field(field: Dictionary) -> String:
 	var id: String = field.name
 	if _reserved(id) or id == "python_object":
 		id = "py_" + id
-	var hint := _type(field.annotation)
+	var spec := _spec(field.annotation, field.get("explicit", false))
+	var hint := _hint(spec)
 	var source := _comments(field.get("docstring", ""))
 	source += "var %s: %s:\n" % [id, hint]
 	source += "\tget:\n\t\tvar _result := _module.get_attr(%s)\n" % JSON.stringify(field.name)
-	source += _body(hint).indent("\t")
+	source += _body(hint, spec).indent("\t")
 	if field.writable:
 		source += "\tset(value):\n\t\t_module.set_attr(%s, %s)\n" % [JSON.stringify(field.name), _unwrap("value", hint)]
 	else:
@@ -206,31 +331,43 @@ func _field(field: Dictionary) -> String:
 	return source
 
 func _class_source(module: PythonObject, id: String) -> String:
-	var cls := module.get_attr(id)
-	if cls == null or not cls.is_python_class():
-		return _fail("Expected a Python class: " + id)
-	var info := cls.describe()
-	if not info.has("fields"):
-		return _fail("Cannot inspect class: " + id)
-	var parts := _arguments(info.signature, {})
-	var factory := "new_" + id.to_snake_case()
-	var outer := "func %s(%s) -> %s:\n" % [factory, parts[0], id]
-	outer += "\tvar _result := _module.invoke_method(%s, %s, %s)\n" % [JSON.stringify(id), parts[1], parts[2]]
-	outer += _body(id)
+	var info := {"docstring": "", "fields": [], "properties": [], "methods": []}
+	var outer := ""
+	if id in classes:
+		var cls := module.get_attr(id)
+		if cls == null or not cls.is_python_class():
+			return _fail("Expected a Python class: " + id)
+		info = cls.describe()
+		if not info.has("fields"):
+			return _fail("Cannot inspect class: " + id)
+		var parts := _arguments(info.signature, {})
+		var factory := "new_" + id.to_snake_case()
+		outer = "func %s(%s) -> %s:\n" % [factory, parts[0], id]
+		outer += "\tvar _result := _module.invoke_method(%s, %s, %s)\n" % [JSON.stringify(id), parts[1], parts[2]]
+		outer += _body(id)
 	var inner := """var _module: PythonObject
 
-func _init(instance: PythonObject) -> void:
+var _py: PythonBridge
+
+func _init(instance: PythonObject, py: PythonBridge = null) -> void:
 	_module = instance
+	_py = py
 
 func python_object() -> PythonObject:
 	return _module
 """
-	var fields := {}
+	var seen := {}
+	var mappings = fields.get(id, {})
+	if not mappings is Dictionary:
+		return _fail("Invalid fields for " + id)
+	for key in mappings:
+		if not key is String or not key.is_valid_identifier() or key.begins_with("_") or not mappings[key] is String:
+			return _fail("Invalid field on " + id)
+		seen[key] = true
+		inner += "\n" + _field({"name": key, "annotation": mappings[key], "explicit": true, "writable": false})
 	for field in info.properties + info.fields:
-		if fields.has(field.name):
-			continue
-		fields[field.name] = true
-		if field.get("readable", true):
+		if not seen.has(field.name) and field.get("readable", true):
+			seen[field.name] = true
 			inner += "\n" + _field(field)
 	for row in info.methods:
 		if row.binding != "static" and row.signature.available:
@@ -264,6 +401,10 @@ func render(py: PythonBridge, module_name: String) -> String:
 	var module := py.import_module(module_name)
 	if module == null:
 		return _fail(py.last_traceback())
+	_registered = classes.duplicate()
+	for id in fields:
+		if not id in _registered:
+			_registered.append(id)
 	var wrapper := _wrapper_name(module_name)
 	if wrapper.is_empty() or ClassDB.class_exists(wrapper):
 		return _fail("Invalid wrapper name: " + wrapper)
@@ -278,20 +419,25 @@ func _init(py: PythonBridge) -> void:
 	_py = py
 	_module = py.import_module("%s")
 """ % [_comments(module.get_docstring()), wrapper, module_name]
-	_module_name = module_name
 	var seen := {}
-	for id in classes:
+	for id in _registered:
 		if not id is String or _reserved(id) or id in seen or id == wrapper or ClassDB.class_exists(id) or id in ["Variant", "String", "Array", "Dictionary"] or id in COPIES:
 			return _fail("Invalid or duplicate class: " + str(id))
 		seen[id] = true
-	for id in classes:
+	for id in _registered:
 		_current_class = id
 		source += "\n" + _class_source(module, id)
 		_current_class = ""
 		if not last_error.is_empty():
 			return ""
+	for key in converters:
+		if not key is String or not converters[key] is String:
+			return _fail("Expected converter names and type strings")
+		source += "\n" + _converter(key, _spec(converters[key], true))
+		if not last_error.is_empty():
+			return ""
 	var rows := module.get_methods()
-	if rows.is_empty() and classes.is_empty():
+	if rows.is_empty() and _registered.is_empty() and converters.is_empty():
 		return _fail("No public functions in " + module_name + " " + py.last_error())
 	var missing := functions.keys()
 	for row in rows:

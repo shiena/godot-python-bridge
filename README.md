@@ -452,7 +452,80 @@ print(reading.count) # 25
 
 The generated file contains nested types and `new_<class>()` factories. If the module and a class would both be called `Sensor`, the module wrapper becomes `SensorModule`. Call static and class methods such as `Sensor.create()` through `devices.sensor_create()`. Instance methods, readable properties and public dataclass fields are exposed on the instance. Getter-only properties and frozen fields reject writes.
 
-Use direct annotations for selected classes in parameters, fields and return values. The wrapper passes the same Python object through, including for `Self`. Use `sensor.python_object()` for unwrapped access. Container elements and unions are not automatically wrapped. Async generation applies to module functions only.
+Use direct annotations for selected classes in parameters, fields and return values. The wrapper passes the same Python object through, including for `Self`. Use `sensor.python_object()` for unwrapped access. Async generation applies to module functions only.
+
+### Convert captured results and preserve None
+
+Use `captured: true` for a module function. For a callable such as `functools.partial`, add a named `converters` entry and pass the existing `invoke_captured()` dictionary to `convert_<name>()`. Both paths keep the raw `result`, `stdout` and `stderr` and add `ok` and `value` to a copy. They never repeat the call. On failure check `error`, `exception` and `traceback`. A conversion failure can have a non-null raw result.
+
+Place the following module on the Python path, generate the wrapper with the JSON configuration and run the GDScript with an initialized `py`.
+
+```python
+# measurements.py
+from dataclasses import dataclass
+from functools import partial
+import sys
+import numpy as np
+
+@dataclass
+class Frame:
+    xyz: np.ndarray
+    rgba: np.ndarray
+
+def measure(mode: int) -> float | None:
+    print("measuring")
+    if mode < 0:
+        print("bad input", file=sys.stderr)
+        raise ValueError("negative mode")
+    return None if mode == 1 else float(mode)
+
+def pair(mode: int):
+    a = Frame(np.zeros((1, 3), np.float32), np.array([1, 2, 3, 255], np.uint8))
+    b = Frame(np.ones((1, 3), np.float32), a.rgba)
+    return a, b, measure(mode)
+
+def prepare(mode: int):
+    return partial(pair, mode)
+```
+
+```json
+{
+  "module": "measurements",
+  "output": "res://generated",
+  "classes": ["Frame"],
+  "fields": {"Frame": {"xyz": "PackedVector3Array", "rgba": "PackedByteArray"}},
+  "functions": {
+    "measure": {"captured": true},
+    "prepare": {"return": "PythonObject"}
+  },
+  "converters": {"pair": "tuple[Frame, Frame, float | None]"}
+}
+```
+
+```gdscript
+var api := Measurements.new(py)
+var zero := api.measure_captured(0)
+assert(zero.ok and zero.value == 0.0)
+var missing := api.measure_captured(1)
+assert(missing.ok and missing.value == null)
+var failed := api.measure_captured(-1)
+assert(not failed.ok and failed.exception.type_name() == "ValueError")
+print(failed.stderr, failed.traceback)
+
+var work := api.prepare(1)
+var execution := work.invoke_captured()
+var report := api.convert_pair(execution)
+if report.ok:
+    var frame: Measurements.Frame = report.value[0]
+    print(frame.xyz, frame.rgba, report.value[2])
+else:
+    push_error(report.error)
+```
+
+- `Optional[T]`, `Union[T, None]` and `T | None` preserve null. Nullable numbers use `Variant`. Registered classes keep their wrapper type. Check `ok` before using `value`.
+- `fields` exposes read-only attributes, including attributes created in `__init__`. Omit a name from `classes` and list it only in `fields` to wrap returned objects by attribute name without importing their class. Each access copies packed data. Use N × 3 float32 or float64 for vectors and uint8 for raw color bytes.
+- Results support fixed positional `tuple[...]` (also accepts a list of the same length), `list[T]` and `dict[str, T]`. A general union selects by exact Python type name. Ambiguous cases such as `Union[list[int], list[str]]` fall back to `Variant` in annotations and are rejected in explicit settings. Nested input collections do not automatically unwrap class instances.
+- Keep `wrapper_conversion.gd` in the add-on when exporting. Use the matching native library to retain exception details after subsequent calls.
 
 ## Inspect Python objects
 

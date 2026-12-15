@@ -194,7 +194,13 @@ Dictionary PythonObject::invoke_captured(Array args, Dictionary kwargs) const {
             return output;
         }
         py::Owned result(bridge->call(value, args, kwargs));
-        if (!result) bridge->fail();
+        if (!result) {
+            bridge->fail();
+            // Keep failures available even after a later call clears the bridge state.
+            output["exception"] = bridge->last_exception();
+            output["error"] = bridge->last_error();
+            output["traceback"] = bridge->last_traceback();
+        }
         py::PySys_SetObject("stderr", old_err.get());
         py::PySys_SetObject("stdout", old_out.get());
 

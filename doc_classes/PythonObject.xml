@@ -183,7 +183,7 @@
 			<param index="0" name="args" type="Array" default="[]" />
 			<param index="1" name="kwargs" type="Dictionary" default="{}" />
 			<description>
-				Calls [method invoke] with [param args] while capturing Python output. The dictionary contains [code]result[/code], [code]stdout[/code], and [code]stderr[/code]. An exception leaves the result null. Setup failure returns an empty dictionary. Python streams are shared, so output from concurrent jobs can appear in the capture. Pass keyword arguments in [param kwargs] using string keys.
+				Calls [method invoke] with [param args] while capturing Python output. The dictionary contains [code]result[/code], [code]stdout[/code], and [code]stderr[/code]. On failure, result is null and the dictionary also retains exception, error and traceback across later calls. A successful Python None is a [PythonObject] with [method is_none] returning true. Setup failure returns an empty dictionary. Python streams are shared, so output from concurrent jobs can appear in the capture. Pass keyword arguments in [param kwargs] using string keys.
 			</description>
 		</method>
 		<method name="invoke_method" qualifiers="const">
