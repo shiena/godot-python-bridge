@@ -371,6 +371,19 @@ if path.is_empty():
 
 Basic annotations and simple defaults become GDScript signatures. Pass keyword-only values in declaration order. Variadic, unavailable or unsupported signatures accept `args: Array` and `kwargs: Dictionary`. Check `py.last_error()` after a call because failures return a type default.
 
+Use `generator.generate_config(py, "res://python_bridge.json")` with the following format. A nonempty `functions` map selects the functions to export. NumPy ndarray annotations default to `PythonBuffer`. Use `PackedVector3Array` to copy N × 3 float32 or float64 coordinates. Other shapes or types produce an empty array.
+
+```json
+{
+  "module": "scanner",
+  "output": "res://generated",
+  "functions": {
+    "connect": {"rename": "connect_device", "parameters": {"port": "int"}, "return": "bool"},
+    "get_points": {"return": "PackedVector3Array"}
+  }
+}
+```
+
 ## Inspect Python objects
 
 Use `is_python_class()` and `is_module()` to identify classes and modules. Use `get_members()` to list public names and kinds without reading property values. `get_methods()` and `get_classes()` include signatures. `describe()` collects these lists, properties, documentation and annotations. Only inspect trusted objects because Python can run custom hooks.

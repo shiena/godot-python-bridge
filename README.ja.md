@@ -373,6 +373,19 @@ if path.is_empty():
 
 基本型の注釈と単純な既定値を反映します。キーワード専用引数は宣言順に渡します。可変長引数や変換できないシグネチャには `args: Array` と `kwargs: Dictionary` を渡せます。失敗時には型の既定値を返すため、呼び出し直後に `py.last_error()` を確認してください。
 
+次の形式で `generator.generate_config(py, "res://python_bridge.json")` を使えます。`functions` が空でなければ指定した関数だけを生成します。NumPy の ndarray 注釈は既定で `PythonBuffer` になります。`PackedVector3Array` は N × 3 の float32 または float64 座標をコピーします。形状や型が異なる場合は空配列になります。
+
+```json
+{
+  "module": "scanner",
+  "output": "res://generated",
+  "functions": {
+    "connect": {"rename": "connect_device", "parameters": {"port": "int"}, "return": "bool"},
+    "get_points": {"return": "PackedVector3Array"}
+  }
+}
+```
+
 ## Python オブジェクトの使い方を調べる
 
 `is_python_class()` と `is_module()` でクラスとモジュールを判別できます。`get_members()` はプロパティの値を読み取らず、公開メンバーの名前と種類を列挙します。`get_methods()` と `get_classes()` では引数情報も取得できます。`describe()` はこれらの一覧、プロパティ、説明文、型注釈をまとめて返します。Python 側のフックが実行される場合があるため、信頼できるオブジェクトに使ってください。

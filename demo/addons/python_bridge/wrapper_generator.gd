@@ -13,6 +13,21 @@ func _reserved(id: String) -> bool:
 	var words := "if elif else for while match when break continue pass return class class_name extends is in as self signal func static const enum var breakpoint preload await yield assert void true false null super trait namespace abstract and or not PI TAU INF NAN"
 	return not id.is_valid_identifier() or ClassDB.class_has_method("RefCounted", id) or id in words.split(" ")
 
+## Per-function overrides keyed by Python name. Only listed functions are exported when nonempty.
+var functions: Dictionary = {}
+
+## Reads a JSON file with module, output and optional functions. Returns the generated path.
+func generate_config(py: PythonBridge, path: String, check := false) -> String:
+	var settings = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not settings is Dictionary or not settings.get("module") is String or not settings.get("output") is String or not settings.get("functions", {}) is Dictionary:
+		return _fail("Invalid wrapper configuration: " + path)
+	functions = settings.get("functions", {})
+	return generate_module(py, settings.module, settings.output, check)
+
+const COPIES := {"PackedByteArray": "copy_bytes", "PackedFloat32Array": "copy_float32",
+	"PackedFloat64Array": "copy_float64", "PackedInt32Array": "copy_int32",
+	"PackedInt64Array": "copy_int64", "PackedVector3Array": "copy_vector3"}
+
 const TYPES := {"int": "int", "bool": "bool", "float": "float", "str": "String",
 	"list": "Array", "dict": "Dictionary", "None": "void"}
 
@@ -27,7 +42,7 @@ func _literal(value: String) -> String:
 		return JSON.stringify(value.substr(1, value.length() - 2))
 	return ""
 
-func _arguments(sig: Dictionary) -> Array:
+func _arguments(sig: Dictionary, overrides: Dictionary) -> Array:
 	var generic := ["args: Array = [], kwargs: Dictionary = {}", "args", "kwargs"]
 	if not sig.available:
 		return generic
@@ -39,9 +54,9 @@ func _arguments(sig: Dictionary) -> Array:
 		if p.kind in ["VAR_POSITIONAL", "VAR_KEYWORD"] or (optional and not p.has_default):
 			return generic
 		var id: String = p.name
-		if _reserved(id) or id in ["_module", "_py", "_result"]:
+		if _reserved(id) or id in ["_module", "_py", "_result", "_buffer"]:
 			id = "arg_" + id
-		var hint: String = TYPES.get(p.annotation, "Variant")
+		var hint: String = overrides.get(p.name, TYPES.get(p.annotation, "Variant"))
 		var suffix := ""
 		if p.has_default:
 			optional = true
@@ -61,16 +76,40 @@ func _arguments(sig: Dictionary) -> Array:
 func _body(hint: String) -> String:
 	if hint == "void":
 		return ""
+	if hint == "PythonObject":
+		return "\treturn _result\n"
+	if hint == "PythonBuffer":
+		return "\treturn _result.as_contiguous_buffer() if _result != null else null\n"
+	if hint in COPIES:
+		return "\tvar _buffer := _result.as_contiguous_buffer() if _result != null else null\n\treturn _buffer.%s() if _buffer != null else %s()\n" % [COPIES[hint], hint]
 	var fallback: String = {"Variant": "null", "String": '""', "int": "0", "float": "0.0",
 		"bool": "false", "Array": "[]", "Dictionary": "{}"}.get(hint, "null")
 	return "\treturn _result.to_variant() if _result != null else " + fallback + "\n"
 
 func _method(row: Dictionary) -> String:
-	var id: String = row.name
+	var config = functions.get(row.name, {})
+	if not config is Dictionary or not config.get("parameters", {}) is Dictionary:
+		return _fail("Invalid settings for " + row.name)
+	var id = config.get("rename", row.name)
+	if not id is String or not id.is_valid_identifier():
+		return _fail("Invalid function name for " + row.name)
 	if _reserved(id):
 		id = "py_" + id
-	var parts := _arguments(row.signature)
-	var hint: String = TYPES.get(row.signature.return_annotation, "Variant")
+	var overrides: Dictionary = config.get("parameters", {})
+	var names := []
+	for param in row.signature.parameters:
+		names.append(param.name)
+	for key in overrides:
+		if not key in names or not overrides[key] in ["int", "float", "bool", "String", "Array", "Dictionary", "Variant", "PythonObject"]:
+			return _fail("Invalid parameter mapping for " + row.name)
+	var parts := _arguments(row.signature, overrides)
+	var annotation: String = row.signature.return_annotation
+	var default_type: String = TYPES.get(annotation, "Variant")
+	if annotation.begins_with("numpy.ndarray") or annotation.begins_with("np.ndarray") or annotation.begins_with("npt.NDArray"):
+		default_type = "PythonBuffer"
+	var hint = config.get("return", default_type)
+	if not hint in TYPES.values() and not hint in COPIES and not hint in ["Variant", "PythonBuffer", "PythonObject"]:
+		return _fail("Invalid return type for " + row.name)
 	var head := "func %s(%s) -> %s:\n" % [id, parts[0], hint]
 	var call := "_module.invoke_method(%s, %s, %s)\n" % [JSON.stringify(row.name), parts[1], parts[2]]
 	return head + "\t" + ("" if hint == "void" else "var _result := ") + call + _body(hint)
@@ -102,8 +141,17 @@ func _init(py: PythonBridge) -> void:
 	var rows := module.get_methods()
 	if rows.is_empty():
 		return _fail("No public functions in " + module_name + " " + py.last_error())
+	var missing := functions.keys()
 	for row in rows:
-		source += "\n" + _method(row)
+		if not functions.is_empty() and not functions.has(row.name):
+			continue
+		missing.erase(row.name)
+		var method := _method(row)
+		if not last_error.is_empty():
+			return ""
+		source += "\n" + method
+	if not missing.is_empty():
+		return _fail("Unknown functions: " + str(missing))
 	var script := GDScript.new()
 	script.source_code = source
 	if script.reload() != OK:
@@ -111,11 +159,15 @@ func _init(py: PythonBridge) -> void:
 	return source
 
 ## Writes a generated script and returns its path, or an empty string on failure.
-func generate_module(py: PythonBridge, module_name: String, output: String) -> String:
+func generate_module(py: PythonBridge, module_name: String, output: String, check := false) -> String:
 	var source := render(py, module_name)
 	if source.is_empty():
 		return ""
 	var path := output.path_join(module_name.replace(".", "_") + ".gd")
+	if check:
+		if FileAccess.file_exists(path) and FileAccess.get_file_as_string(path) == source:
+			return path
+		return _fail("Missing or outdated wrapper: " + path)
 	if FileAccess.file_exists(path):
 		var old := FileAccess.get_file_as_string(path)
 		if old == source:
